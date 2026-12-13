@@ -147,8 +147,6 @@ export function botPaintColor(bot, prefs) {
   return bot?.projectColor ?? defaultBotColor(bot?.key ?? "");
 }
 
-/** How many per-thread bot choices are kept (on, or off while bots are on by default). */
-const MANUAL_LIMIT = 200;
 const BOT_KEY = /^[^:\s]+:\S+$/;
 
 export function normalizeBotPrefsMap(raw) {
@@ -187,7 +185,7 @@ export function normalizeManualBots(raw) {
   const out = {};
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     // true: a bot; false: turned off while bots are on by default.
-    for (const k of Object.keys(raw).slice(0, MANUAL_LIMIT)) if (BOT_KEY.test(k) && typeof raw[k] === "boolean") out[k] = raw[k];
+    for (const k of Object.keys(raw)) if (BOT_KEY.test(k) && typeof raw[k] === "boolean") out[k] = raw[k];
   }
   return out;
 }
@@ -251,10 +249,7 @@ export function createBotStore(area, changedEvent) {
       const all = await loadManual();
       const next = on ?? !(all[botKey] ?? byDefault);
       if (next === byDefault) delete all[botKey];
-      else {
-        if (!Object.hasOwn(all, botKey) && Object.keys(all).length >= MANUAL_LIMIT) throw new Error(`t3+ keeps at most ${MANUAL_LIMIT} bot choices.`);
-        all[botKey] = next;
-      }
+      else all[botKey] = next;
       await area.set({ [manualKey]: all });
       return all;
     }),

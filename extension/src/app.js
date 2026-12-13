@@ -19,6 +19,7 @@ import {
 import { LOOK, applyComposerTheme, dropLook, measureBackdropAnchor, setLook, syncBackdropHosts, syncComposerSurfaces } from "./composer.js";
 import { botMetaText, botPreviewText, botSubagents, threadIdFromKey, threadSpend } from "./botFeed.js";
 import { BOT_FEED_POLL_MS, BOT_LIMITS, DEFAULT_BOT_MARKER, DOM_CHECK_THROTTLE_MS, HOME_FEED_POLL_MS, SAMPLE_IMAGE_LIGHT_PATH, SAMPLE_IMAGE_PATH, STORAGE_KEYS, T3_ATTRS, T3_CLASSES, T3_SELECTORS, T3PLUS, USAGE_ROUTE } from "./config.js";
+import { createNewBot } from "./newBot.js";
 import { createHomeView } from "./homeWidgets.js";
 import { createUsageDither } from "./usageDither.js";
 import { createDemoMode } from "./demoMode.js";
@@ -463,8 +464,17 @@ export function createT3Plus(deps) {
     return row ? ((demo.active ? demo.realText(folderName(row)) : folderName(row).textContent) ?? "").trim() : "";
   };
 
+  const newBot = createNewBot({
+    win, doc, openThread,
+    routePath, loadClient: deps.loadBotClient,
+    settingsFor: (environmentId) => resolveSettings(state.base, state.scopes, { ...liveScope(), device: environmentId }).sidebar,
+    markBot: async (key) => { state.manualBots = await botStore.toggleManual(key, true); },
+  });
+
   function syncSidebar() {
     const inner = findSidebarInner(doc);
+    // A project without any threads can have a header before it has sidebar rows.
+    newBot.sync(inner ?? doc.querySelector(T3_SELECTORS.sidebarInner), state.settings.sidebar.botStyle);
     lastInner = inner;
     if (!inner) {
       // No sidebar list on screen (closed and unmounted, or a layout t3+ does not
@@ -579,7 +589,7 @@ export function createT3Plus(deps) {
     const i = key.indexOf(":");
     if (i <= 0) return;
     const path = `/${encodeURIComponent(key.slice(0, i))}/${encodeURIComponent(key.slice(i + 1))}`;
-    if ((win.location.hash ?? "").startsWith("#/")) win.location.hash = `#${path}`;
+    if (win.location.protocol === "t3code:" || (win.location.hash ?? "").startsWith("#/")) win.location.hash = `#${path}`;
     else {
       win.history.pushState(win.history.state, "", path);
       win.dispatchEvent(new win.PopStateEvent("popstate", { state: win.history.state }));
@@ -2256,6 +2266,7 @@ export function createT3Plus(deps) {
       stopped = true;
       stopWarm();
       watcher.stop();
+      newBot.stop();
       for (const t of botFeedQueue.splice(0)) win.clearTimeout(t);
       stopSprites();
       for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();

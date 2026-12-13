@@ -33,6 +33,7 @@ const RULES = Object.freeze({
   sidebar: {
     bots: asBool,
     botsDefault: asBool,
+    superAgent: asBool,
     botStyle: (value) => (typeof value === "string" && Object.hasOwn(BOT_STYLES, value) ? value : undefined),
     profiles: asBool,
     statusColors: asBool,

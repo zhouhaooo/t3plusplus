@@ -632,6 +632,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
 
   // ---------- Features ----------
   const botsToggle = switchButton("Bot rows", (on) => actions.setSidebarFeature("bots", on));
+  const superAgentToggle = switchButton("Super Agent", (on) => actions.setSidebarFeature("superAgent", on));
   const botsDefaultToggle = switchButton("Every thread is a bot", (on) => actions.setSidebarFeature("botsDefault", on));
   const profilesToggle = switchButton("Profiles", (on) => actions.setSidebarFeature("profiles", on));
   // Each style with a face of its own, drawn on the first update (the panel is made at start,
@@ -659,7 +660,8 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const featuresCard = h("div", { class: "t3plus-card" }, [
     row({ title: "Status", extra: healthText }),
     row({ title: "Bot rows", description: "Bots get a face and show their latest message.", control: botsToggle, paths: ["sidebar.bots"] }),
-    row({ title: "Every thread is a bot", description: `When off, only titles starting with ${DEFAULT_BOT_MARKER} are bots.`, control: botsDefaultToggle, paths: ["sidebar.botsDefault"] }),
+    row({ title: "Super Agent", description: "新建 Bot 时预置调度提示词，随第一条消息发送。已有 Bot 不受影响。", control: superAgentToggle, paths: ["sidebar.superAgent"] }),
+    row({ title: "Every thread is a bot", description: `When off, new Bots, manually selected threads and titles marked ${DEFAULT_BOT_MARKER} are bots.`, control: botsDefaultToggle, paths: ["sidebar.botsDefault"] }),
     row({ title: "Profiles", description: "Switch with a dot, a two-finger swipe, or Ctrl+Shift+1–9. Right-click a dot to rename it.", control: profilesToggle, shared: true }),
     row({ title: "Bot style", description: "How bots look until you pick a shape.", control: botStyleGroup, paths: ["sidebar.botStyle"] }),
     row({ title: "Status colors", description: "In the Status view, bots wear their status's color.", control: statusColorsToggle, extra: statusColorsSample.element, paths: ["sidebar.statusColors"] }),
@@ -1372,6 +1374,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     setAttr(healthText, "title", problems.length ? problems.map((p) => `${p.feature}: ${p.missing.join(", ")}`).join("\n") : null);
     healthText.toggleAttribute("data-problem", problems.length > 0);
     setAttr(botsToggle, "aria-checked", String(settings.sidebar.bots));
+    setAttr(superAgentToggle, "aria-checked", String(settings.sidebar.superAgent));
     setAttr(botsDefaultToggle, "aria-checked", String(settings.sidebar.botsDefault));
     setAttr(profilesToggle, "aria-checked", String(settings.sidebar.profiles));
     for (const [value, input] of Object.entries(botStyleInputs)) input.checked = settings.sidebar.botStyle === value;

@@ -2,12 +2,9 @@
 // desktop loader injects into T3's window; inject/page-stub.js provides the chrome.*
 // storage and messaging APIs it uses (a stand-in from when this was a Chrome extension).
 //
-// Read-only toward T3: this script touches only the DOM of the page, extension
-// storage, its own backup copy in T3's localStorage (t3plus.backup.v1, see backup.js)
-// and, in the desktop app, the trackpad events of T3's desktop bridge. It does not read
-// cookies or credentials, call T3's WebSocket/RPC, or send anything to T3's server. The
-// only reads are the three feeds (t3plus-bots.json, t3plus-home.json,
-// t3plus-threads.json), handed over by the desktop loader.
+// The sidebar and feeds only observe T3. Confirming New Bot uses the page's
+// own frontend command to create an idle thread and optionally seed its native
+// composer draft. No direct WebSocket/RPC calls or interception of sends.
 import { createT3Plus } from "../app.js";
 import { exportAll, importAll, mirrorToSync, PAGE_BACKUP_KEY, readSynced } from "../backup.js";
 import { createBackdropRenderer } from "../backdropRenderer.js";

@@ -86,6 +86,10 @@ test("settings saved by v0.14 load unchanged; options this build dropped are ign
   const switchFor = (label) => panel.querySelector(`[role="switch"][aria-label="${label}"]`);
   assert.equal(switchFor("Usage widgets").getAttribute("aria-checked"), "false");
   assert.equal(switchFor("Bot rows").getAttribute("aria-checked"), "true");
+  assert.equal(switchFor("Super Agent").getAttribute("aria-checked"), "false");
+  click(dom, switchFor("Super Agent"));
+  await settle();
+  assert.equal(switchFor("Super Agent").getAttribute("aria-checked"), "true");
   for (const gone of ["Sidebar profile tabs", "Compact sidebar header", "Title first"]) assert.equal(switchFor(gone), null, `${gone} is not offered`);
 
   // Smooth is the old "Pixel dither" off; the style underneath is kept.
@@ -98,7 +102,8 @@ test("settings saved by v0.14 load unchanged; options this build dropped are ign
   assert.equal(saved.composerGradient.ditherStyle, "grain");
   assert.equal(saved.composerGradient.accent, "#112233");
 
-  assert.deepEqual(Object.keys(saved.sidebar).sort(), ["botStyle", "bots", "botsDefault", "profiles", "statusBadges", "statusColors", "subagentColor", "subagentShape"], "saving keeps only the options that still exist");
+  assert.deepEqual(Object.keys(saved.sidebar).sort(), ["botStyle", "bots", "botsDefault", "profiles", "statusBadges", "statusColors", "subagentColor", "subagentShape", "superAgent"], "saving keeps only the options that still exist");
+  assert.equal(saved.sidebar.superAgent, true);
   assert.equal(saved.sidebar.bots, true);
   app.stop();
 });

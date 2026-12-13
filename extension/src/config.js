@@ -111,6 +111,8 @@ export const T3_SELECTORS = Object.freeze({
   /** The chat's scrolling message list (MessagesTimeline). Mutations inside it are streaming text. */
   messageList: ".messages-timeline-scroll",
 
+  /** The sidebar search row ends in the new-thread icon, including in translated builds. */
+  newThreadButton: 'button[aria-label="New thread" i], button[aria-label="新建线程"], button[aria-label="新建会话"], .isolate:has(input[type="search"][role="combobox"]) > .shrink-0 > button.size-7[aria-label]:not([aria-haspopup]):not([aria-expanded])',
   /** Sidebar panel. Several can exist (left/right); t3+ reads the one with thread rows. In a
    *  narrow window (under 768 px) T3 shows the sidebar as a sheet with the same rows instead. */
   sidebarInner: '[data-slot="sidebar-inner"], [data-slot="sidebar"][data-mobile="true"]',
@@ -422,6 +424,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     bots: true,
     /** Every thread is a bot unless turned off (Option-click); off: only the ones turned on. */
     botsDefault: true,
+    superAgent: false,
     /** BOT_STYLES name. */
     botStyle: "classic",
     /** Profile dots at the bottom of the sidebar (src/profiles.js). */
