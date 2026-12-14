@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { classifyBots, decorateBotBreadcrumb, decorateBotRows, noteBotRowChanges } from "../src/bots.js";
-import { DEFAULT_BOT_MARKER, T3PLUS, T3_SELECTORS } from "../src/config.js";
+import { DEFAULT_BOT_MARKER, STORAGE_KEYS, T3PLUS, T3_SELECTORS } from "../src/config.js";
 import { createDemoMode } from "../src/demoMode.js";
 import { projectInitials } from "../src/demoText.js";
 import { threadProjectColor } from "../src/projectColor.js";
 import { findSidebarInner, scanSidebar } from "../src/sidebar.js";
-import { createDom, ruleBody } from "./helpers.js";
+import { createApp, createDom, createFakeChromeStorage, ruleBody, settle } from "./helpers.js";
 
 // Bot rows and screenshot mode on T3 0.1.14+ (SidebarThreadRow.tsx, threadRowLayout.ts: rows can
 // be arranged), and as they were on 0.1.10.
@@ -73,6 +73,104 @@ function shows(el) {
 
 const timeOf = (doc) => doc.querySelector(T3_SELECTORS.rowTimeItem);
 const linesOf = (doc) => [...doc.querySelector(".relative.z-10").children];
+
+// Nightly 6158 sets dir on each label, even the one in the machine badge.
+const nightlyRow = (name) => cardRow({
+  title: name,
+  top: [ITEM.icon, ITEM.project.replace("<span ", '<span dir="ltr" '), ITEM.spacer],
+  middle: [ITEM.title(name).replace(' dir="ltr"', name === "🤖" ? "" : ' dir="ltr"')],
+  bottom: [ITEM.machine.replace('class="min-w-0 truncate"', 'dir="ltr" class="min-w-0 truncate"')],
+  slot: "5m",
+});
+
+test("6158: a manual bot uses its thread name, yields to native rename, then updates the name and hover card", async () => {
+  const dom = sidebar([nightlyRow("灯塔, 值班")]);
+  const doc = dom.window.document;
+  const storage = createFakeChromeStorage();
+  storage.area.data.set(STORAGE_KEYS.manualBots, { "env1:c1": true });
+  const { app } = createApp(dom, storage, { throttleMs: 0 });
+  await app.start();
+  const row = doc.querySelector("[data-sidebar-row]");
+  const title = row.querySelector(".text-start");
+  const name = () => row.querySelector("[data-t3plus-bot-name]")?.dataset.t3plusBotName;
+  assert.equal(name(), "灯塔, 值班");
+  assert.equal(row.querySelector("[data-t3plus-bot-title]"), title);
+  const input = doc.createElement("input");
+  input.dir = "auto";
+  row.addEventListener("contextmenu", () => title.replaceWith(input));
+  title.dispatchEvent(new dom.window.MouseEvent("contextmenu", { bubbles: true }));
+  app.watcher.flush();
+  assert.ok(input.isConnected && shows(input));
+  assert.equal(name(), undefined);
+  assert.equal(app.state.knownBots["env1:c1"].title, "灯塔, 值班");
+  input.replaceWith(title);
+  app.watcher.flush();
+  assert.equal(name(), "灯塔, 值班");
+  // The remote rename arrives after T3 has already closed the editor.
+  title.firstChild.nodeValue = "风铃";
+  row.setAttribute("aria-label", "风铃, acme");
+  await settle();
+  await settle();
+  assert.equal(name(), "风铃");
+  assert.equal(app.state.knownBots["env1:c1"].title, "风铃");
+  doc.body.insertAdjacentHTML("beforeend", '<div data-slot="tooltip-positioner"><div data-slot="tooltip-popup"><div dir="ltr" class="truncate font-medium">风铃</div></div></div>');
+  await settle();
+  assert.equal(doc.querySelector("[data-t3plus-bot-hover]")?.dataset.t3plusBotHoverLabel, "风铃");
+});
+
+test("6158: direction on other labels does not mask emoji, a marker or an identically named title", () => {
+  for (const name of ["🤖", BOT, "acme"]) {
+    const dom = sidebar([nightlyRow(name)]);
+    const doc = dom.window.document;
+    const [thread] = scanSidebar(findSidebarInner(doc)).threads;
+    assert.equal(thread.title, name);
+    assert.equal(thread.titleEl, doc.querySelector(".text-start"));
+    const demo = createDemoMode(doc);
+    demo.apply({ sidebarInner: findSidebarInner(doc) });
+    assert.notEqual(thread.titleEl.textContent, name);
+    assert.equal(scanSidebar(findSidebarInner(doc), { textOf: demo.realText }).threads[0].title, name);
+  }
+});
+
+test("only overflowing replies animate, with fresh measurements for a resized row or a changed reply", () => {
+  const dom = sidebar([nightlyRow(BOT)]);
+  const win = dom.window;
+  const doc = win.document;
+  const title = doc.querySelector(".text-start");
+  const observed = new Set();
+  let resize, width = 80;
+  win.ResizeObserver = class {
+    constructor(cb) { resize = (available) => cb([{ target: title, contentRect: { width: available } }]); }
+    observe(el) { observed.add(el); }
+    unobserve(el) { observed.delete(el); }
+  };
+  win.getComputedStyle = (el, pseudo) => {
+    assert.equal(el, title);
+    assert.equal(pseudo, "::after");
+    return { width: width + "px" };
+  };
+  const scan = scanSidebar(findSidebarInner(doc));
+  const bots = classifyBots(scan, DEFAULT_BOT_MARKER);
+  const show = (text) => decorateBotRows(doc, scan, bots, {}, () => text);
+  const motion = () => title.style.getPropertyValue("--t3plus-reply-motion");
+  show("Short");
+  assert.ok(observed.has(title));
+  resize(300);
+  assert.equal(motion(), "");
+  width = 800;
+  show("Long reply ".repeat(15));
+  resize(300);
+  assert.match(motion(), /t3plus-reply-scroll/);
+  assert.equal(title.style.getPropertyValue("--t3plus-reply-shift"), "-500px");
+  resize(850);
+  assert.equal(motion(), "");
+  resize(400);
+  show("Changed");
+  assert.equal(motion(), "", "restart at the beginning");
+  decorateBotRows(doc, scan, [], {});
+  assert.equal(observed.size, 0);
+  assert.equal(title.getAttribute("style"), null);
+});
 
 test("T3's time item is the only part of a row, in either build, with both of its classes", () => {
   const dom = createDom("/", `<ul>${cardRow({ top: [ITEM.icon, ITEM.time(ITEM.working), ITEM.project], middle: [ITEM.title()], slot: "" })}${oldCardRow({})}

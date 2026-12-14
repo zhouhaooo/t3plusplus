@@ -81,6 +81,7 @@ test("service: a page's hello gets t3+ loaded, styles first and keys first; its 
   assert.deepEqual([...doc.head.children].map((el) => el.id || el.tagName.toLowerCase()), ["t3plus-css", "t3plus-boot", "meta", "title", "script", "script", "t3"]);
   assert.equal(page.getComputedStyle(doc.getElementById("root")).getPropertyValue("--t3plus-test").trim(), "1");
   assert.deepEqual([page.__runs, page.__t3Build, page.__t3plusBoot.version, page.__t3plusBoot.t3Version], [1, "1", "9.9.9", "0.1.16-nightly.20261208.5927"]);
+  assert.equal(page.__t3plusBoot.botBindings, undefined);
   assert.deepEqual(key(page, { key: "]", metaKey: true, shiftKey: true }), ["t3plus", "t3 skipped"]);
   assert.deepEqual(key(page, { key: "k", metaKey: true }), ["t3plus", "t3"]);
   // T3's own menu call reaches t3+, which adds Move to profile before T3's destructive items.
@@ -95,6 +96,16 @@ test("service: a page's hello gets t3+ loaded, styles first and keys first; its 
   assert.ok(await until(() => w.json("state/health.json")), "health written");
   assert.deepEqual(w.json("state/health.json").problems, []);
   assert.deepEqual(page.__debug, []);
+});
+
+test("service: New Bot uses the bindings from the current frontend", async (t) => {
+  const { w, win } = await running(t);
+  const file = "frontend/t3plus-frontend.json";
+  const botBindings = { projects: { file: "native.js", name: "P" } };
+  writeFileSync(w.file(file), JSON.stringify({ ...w.json(file), botBindings }));
+  await w.control("on");
+  assert.ok(await until(() => win.page.__runs === 2));
+  assert.deepEqual(JSON.parse(JSON.stringify(win.page.__t3plusBoot.botBindings)), botBindings);
 });
 
 test("service: a feed is published only while the page's window is shown, and handed to it", async (t) => {

@@ -17,7 +17,8 @@ import {
   shownBotPrefs,
 } from "./bots.js";
 import { LOOK, applyComposerTheme, dropLook, measureBackdropAnchor, setLook, syncBackdropHosts, syncComposerSurfaces } from "./composer.js";
-import { botMetaText, botPreviewText, botSubagents, threadIdFromKey, threadSpend } from "./botFeed.js";
+import { botMetaText, botPreviewText, botSubagents, createRemoteReplies, threadIdFromKey, threadSpend } from "./botFeed.js";
+import { loadBotReplies } from "./botClient.js";
 import { BOT_FEED_POLL_MS, BOT_LIMITS, DEFAULT_BOT_MARKER, DOM_CHECK_THROTTLE_MS, HOME_FEED_POLL_MS, SAMPLE_IMAGE_LIGHT_PATH, SAMPLE_IMAGE_PATH, STORAGE_KEYS, T3_ATTRS, T3_CLASSES, T3_SELECTORS, T3PLUS, USAGE_ROUTE } from "./config.js";
 import { createNewBot } from "./newBot.js";
 import { createHomeView } from "./homeWidgets.js";
@@ -464,6 +465,18 @@ export function createT3Plus(deps) {
     return row ? ((demo.active ? demo.realText(folderName(row)) : folderName(row).textContent) ?? "").trim() : "";
   };
 
+  const remoteReplies = deps.desktop
+    ? createRemoteReplies(win, deps.loadBotReplies ?? loadBotReplies, () => watcher.schedule())
+    : null;
+  // T3 can finish a rename after closing the input, updating only the text
+  // node and aria-label. The document watcher only sees child list changes.
+  const rowLabels = new win.MutationObserver((records) => {
+    if (records.some(({ target }) => target.matches(T3_SELECTORS.sidebarRow))) watcher.schedule();
+  });
+  function sidebarReply(key, row) {
+    if (demoOn()) return demo.label("botMessage", key);
+    return remoteReplies?.preview(row) || botPreviewText(state.botFeed, key) || (deps.desktop ? "暂无预览" : "");
+  }
   const newBot = createNewBot({
     win, doc, openThread,
     routePath, loadClient: deps.loadBotClient,
@@ -475,8 +488,13 @@ export function createT3Plus(deps) {
     const inner = findSidebarInner(doc);
     // A project without any threads can have a header before it has sidebar rows.
     newBot.sync(inner ?? doc.querySelector(T3_SELECTORS.sidebarInner), state.settings.sidebar.botStyle);
-    lastInner = inner;
+    if (lastInner !== inner) {
+      rowLabels.disconnect();
+      if (inner) rowLabels.observe(inner, { subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+      lastInner = inner;
+    }
     if (!inner) {
+      remoteReplies?.sync([]);
       // No sidebar list on screen (closed and unmounted, or a layout t3+ does not
       // know): the breadcrumb still follows the open thread, from the bots seen
       // last (T3 reuses its heading, which kept the previous bot's name and face),
@@ -507,6 +525,7 @@ export function createT3Plus(deps) {
       return titles.get(key);
     };
     const bots = sidebar.bots ? classifyBots(scan, DEFAULT_BOT_MARKER, state.manualBots, sidebar.botsDefault, folderTitle) : [];
+    remoteReplies?.sync(demoOn() ? [] : bots);
     // A bot wears its project's color (the badge T3 draws for the project) unless one was picked for it.
     projectColors(scan, bots);
     followBots(bots);
@@ -520,7 +539,7 @@ export function createT3Plus(deps) {
         scan,
         shown,
         paintedPrefs(shown),
-        (key) => (demoOn() ? demo.label("botMessage", key) : botPreviewText(state.botFeed, key)),
+        sidebarReply,
         // Screenshot mode: the strip's tooltip lists subagent titles, so they get stand-ins.
         (key) => {
           const subs = botSubagents(state.botFeed, key);
@@ -2266,7 +2285,9 @@ export function createT3Plus(deps) {
       stopped = true;
       stopWarm();
       watcher.stop();
+      rowLabels.disconnect();
       newBot.stop();
+      remoteReplies?.stop();
       for (const t of botFeedQueue.splice(0)) win.clearTimeout(t);
       stopSprites();
       for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();

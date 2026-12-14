@@ -9,6 +9,7 @@ const { parentPort, workerData, threadId } = require("worker_threads");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+const { lastReplyLine, plain } = require(path.join(__dirname, "bot-preview.js"));
 const cp = require("child_process");
 // Node warns on stderr that node:sqlite is experimental each time a worker loads it. In t3+'s
 // service that is once per hub, into a file that only grows: that one warning is left out.
@@ -25,7 +26,6 @@ const cfg = workerData; // { t3Home, home, t3Cli, timeZone }
 const log = (...a) => parentPort.postMessage({ log: a.map(String) });
 const HOME = os.homedir();
 const MARKER = "[[t3plus:bot:v1]]";
-const MAX_TEXT = 280;
 const MAX_BOTS = 64;
 const MAX_SUBAGENTS = 12;
 // The statuses of a subagent still at work, as T3 lists them. Any other has ended: "idle" too
@@ -105,25 +105,6 @@ function t3Version() {
 function isNewerT3(migration, version = t3Version()) {
   if (migration === null || migration <= OLD_T3_MIGRATION) return false;
   return (compareVersions(version, OLD_T3_VERSION) ?? 1) > 0;
-}
-
-/** Markdown to one plain line: drop code fences, links, emphasis and headings. */
-function plain(text) {
-  let t = String(text ?? "").replace(/```[\s\S]*?```/g, " ");
-  // A preview's worth of what is left: the rules below scan ahead from each mark, which
-  // over a 60 KB line took seconds, and only MAX_TEXT characters are kept in the end.
-  t = t.trimStart().slice(0, 16 * MAX_TEXT);
-  t = t.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
-  t = t.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
-  t = t.replace(/`([^`]*)`/g, "$1");
-  // Emphasis within a line, and not too long; "_" only at a word's edges, as in CommonMark
-  // (user_id and snake_case_name keep theirs).
-  t = t.replace(/(\*\*|\*|~~)(?=\S)([^\n]{1,200}?)(?<=\S)\1/g, "$2");
-  t = t.replace(/(?<![\p{L}\p{N}_])(__|_)(?=\S)([^\n]{1,200}?)(?<=\S)\1(?![\p{L}\p{N}_])/gu, "$2");
-  t = t.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/gm, "");
-  t = t.replace(/\s+/g, " ").trim();
-  const chars = [...t];
-  return chars.length > MAX_TEXT ? chars.slice(0, MAX_TEXT - 1).join("") + "…" : t;
 }
 
 function modelLabel(model) {
@@ -605,8 +586,8 @@ function bots(ids) {
     const rank = new Map(manual.map((id, i) => [id, i]));
     const rows = conn.prepare("SELECT thread_id, title, payload_json FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL AND archived_at IS NULL AND (title LIKE ? OR thread_id IN (" + manual.map(() => "?").join(",") + "))").all("%" + MARKER + "%", ...manual);
     const isBot = (title) => { const w = String(title || "").split(/\s+/).filter(Boolean); return w.length > 0 && (w[0] === MARKER || w[w.length - 1] === MARKER); };
-    // Read one at a time, newest first, until one has text (most often the first).
-    const messages = conn.prepare("SELECT role, created_at, payload_json FROM orchestration_v2_projection_messages WHERE thread_id = ? AND role IN ('assistant', 'user') ORDER BY created_at DESC LIMIT 6");
+    // A new prompt must not displace the bot's reply, even after several queued prompts.
+    const messages = conn.prepare("SELECT role, created_at, payload_json FROM orchestration_v2_projection_messages WHERE thread_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 6");
     const subagentRuns = subagentQueries(conn);
     rows.sort((a, b) => (rank.get(a.thread_id) ?? Infinity) - (rank.get(b.thread_id) ?? Infinity));
     // Filtered before the cap: LIKE also matches a marker mid-title, and such a thread
@@ -617,7 +598,7 @@ function bots(ids) {
       const selection = json(row.payload_json)?.modelSelection || {};
       const entry = { text: "", role: "assistant", at: null, model: modelLabel(String(selection.model || "")), computer: cfg.computer };
       for (const m of messages.iterate(row.thread_id)) {
-        const text = plain(String(json(m.payload_json)?.text || ""));
+        const text = lastReplyLine(json(m.payload_json)?.text);
         if (text) { Object.assign(entry, { text, role: m.role, at: m.created_at }); break; }
       }
       const subs = subagents(subagentRuns, row.thread_id);

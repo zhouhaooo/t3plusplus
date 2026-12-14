@@ -12,12 +12,15 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appVersion, t3Home as t3HomeOf } from "./app.mjs";
 import { openAsar } from "./asar.mjs";
+import { botMapper, withBotPicker } from "./bot-map.mjs";
 
 const { bootScript } = createRequire(import.meta.url)("./page-hooks.js");
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLIENT = "apps/server/dist/client";
 const STAMP = "t3plus-frontend.json";
+// Rebuild older copies, including when only the Bot lookup rules changed.
+const BOT_MAP_HASH = createHash("sha256").update(readFileSync(join(HERE, "bot-map.mjs"))).digest("hex");
 const MENU_CALL = "window.desktopBridge.showContextMenu(";
 const OWN_MENU_CALL = "window.__t3plusShowContextMenu(";
 
@@ -38,14 +41,14 @@ export function bundledClientInfo(bundle) {
 
 // The stamp minus what follows from the rest: two builds with the same key are the same. Not
 // where the app is: the same app by another path (a link, a copy) builds the same page.
-const keyOf = ({ t3Version, asarMtimeMs, asarSize, builtBy, bootHash }) => JSON.stringify([t3Version, asarMtimeMs, asarSize, builtBy, bootHash]);
+const keyOf = ({ t3Version, asarMtimeMs, asarSize, builtBy, bootHash, botMapHash }) => JSON.stringify([t3Version, asarMtimeMs, asarSize, builtBy, bootHash, botMapHash]);
 // The app's part of the key: what a T3 started before a change could no longer match.
 const appKeyOf = ({ t3Version, asarMtimeMs, asarSize }) => JSON.stringify([t3Version, asarMtimeMs, asarSize]);
 function stampFor({ bundle, boot }) {
   const { asarSize, asarMtimeMs, t3Version } = bundledClientInfo(bundle);
   let bundlePath = bundle;
   try { bundlePath = realpathSync(bundle); } catch {}
-  return { t3Version, bundlePath, asarMtimeMs, asarSize, menu: null, builtBy: t3plusVersion(), bootHash: createHash("sha256").update(boot).digest("hex") };
+  return { t3Version, bundlePath, asarMtimeMs, asarSize, menu: null, builtBy: t3plusVersion(), bootHash: createHash("sha256").update(boot).digest("hex"), botMapHash: BOT_MAP_HASH };
 }
 // Read only while it names a whole build: a folder without index.html is none.
 const builtStamp = (dir) => (existsSync(join(dir, "index.html")) ? readJson(join(dir, STAMP)) : null);
@@ -73,7 +76,7 @@ const bootElement = (boot) => `${BOOT_OPEN}${boot.replace(/<\/script/gi, "<\\/sc
 // call site rewritten. Returns the stamp's menu: "rewritten", or "unrewritten" when T3's page
 // has no such call or more than one (then it is left as it is, and the folder menu has no
 // "Move to profile").
-function writeBuild({ bundle, boot, to }) {
+function writeBuild({ bundle, boot, to, bots }) {
   const asar = asarOf(bundle);
   const archive = openAsar(asar);
   const sites = [];
@@ -92,9 +95,14 @@ function writeBuild({ bundle, boot, to }) {
       // An APFS clone where it can: no bytes copied. Not the page or its scripts, which are read
       // (and maybe changed) wherever they are.
       if (f.unpacked && !own) { copyFileSync(inside(`${asar}.unpacked`, f.path), out, constants.COPYFILE_FICLONE); continue; }
-      const data = f.unpacked ? readFileSync(inside(`${asar}.unpacked`, f.path)) : archive.read(f.path);
+      let data = f.unpacked ? readFileSync(inside(`${asar}.unpacked`, f.path)) : archive.read(f.path);
       if (rel === "index.html") { html = data.toString("utf8"); continue; }
-      if (/\.m?js$/.test(rel)) { const n = countOf(data, MENU_CALL); if (n) sites.push({ out, data, n }); }
+      if (/\.m?js$/.test(rel)) {
+        if (data.includes("new-thread-in:no-project")) data = withBotPicker(data.toString("utf8"));
+        const n = countOf(data, MENU_CALL);
+        if (n) sites.push({ out, data, n });
+        if (rel.startsWith("assets/")) bots.script(rel.slice("assets/".length), data);
+      }
       writeFileSync(out, data);
     }
   } finally {
@@ -127,7 +135,9 @@ export function buildFrontend({ bundle, home, service, bootTemplate, hooks }) {
   const old = join(home, "frontend.old");
   rmSync(next, { recursive: true, force: true });
   try {
-    stamp.menu = writeBuild({ bundle, boot, to: next });
+    const bots = botMapper();
+    stamp.menu = writeBuild({ bundle, boot, to: next, bots });
+    stamp.botBindings = bots.bindings();
     writeFileSync(join(next, STAMP), `${JSON.stringify(stamp, null, 1)}\n`);
   } catch (e) {
     rmSync(next, { recursive: true, force: true });

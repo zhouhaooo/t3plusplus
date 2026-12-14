@@ -266,6 +266,9 @@ async function serve(home) {
       if (gone() || hub !== h) return "skip";
       if (!environment) asking.then((env) => { if (env && !gone()) pageOf(page).send({ kind: "environment", env }); });
       const { boot, feedTimes } = h.boot(environment);
+      // Use the bindings from the page actually built, even while an app update is held.
+      const bindings = readJson(join(home, "frontend", "t3plus-frontend.json"))?.botBindings;
+      if (bindings && Object.keys(bindings).length) boot.botBindings = bindings;
       const again = page.injected || page.hadT3plus;
       send(page, { type: "load", boot, ...parts });
       page.injected = true;

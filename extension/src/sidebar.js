@@ -88,6 +88,9 @@ function ownText(span, text) {
  * taken for the real one, and the row's status and the remembered title with it).
  */
 export function readRowTitle(row, textOf = null) {
+  // While renaming, the project and even a hidden copy of the old title may
+  // remain. Leave the whole row to T3 until the editor has gone.
+  if (row.querySelector(T3_SELECTORS.rowRenameInput)) return { title: "", titleEl: null };
   const text = (el) => (textOf ? textOf(el) : (el.textContent ?? ""));
   const srOnly = row.querySelector(T3_SELECTORS.rowSrOnlyTitle);
   let title = srOnly ? text(srOnly) : "";
@@ -100,11 +103,17 @@ export function readRowTitle(row, textOf = null) {
       }
     }
   }
+  const label = row.getAttribute("aria-label") ?? "";
+  const startsLabel = (value) => label === value || label.startsWith(`${value}, `);
   if (!titleEl) {
-    // T3's project-grouped rows have no sr-only copy: the visible [dir] span is the title.
-    const span = row.querySelector(T3_SELECTORS.rowDirTitle);
+    // New cards give several labels a dir. Prefer the actual title item,
+    // including when a project is named exactly like the thread.
+    const item = row.querySelector(T3_SELECTORS.rowTextTitle);
+    const span = item ?? row.querySelector(T3_SELECTORS.rowDirTitle);
     const value = span && onlyHiddenChildren(span) ? ownText(span, text) : null;
-    if (value !== null && (!title || value === title)) {
+    // A regenerating title (including a screenshot stand-in) can be ahead
+    // of the row label. Only the title has the shimmer overlay.
+    if (value !== null && (title ? value === title : item || !label || startsLabel(value) || span.querySelector(T3_SELECTORS.rowTitleShimmer))) {
       titleEl = span;
       title ||= value;
     }
@@ -113,11 +122,10 @@ export function readRowTitle(row, textOf = null) {
     // T3 leaves dir off a title with no letter in it ("2025", only emoji): then the
     // title is the plain span the row's label ("<title>, <status>, <project>") starts with.
     // Not the copy T3 shimmers over a title it is writing anew: the span it lies in.
-    const label = row.getAttribute("aria-label") ?? "";
     for (const span of row.querySelectorAll("span")) {
       if (!onlyHiddenChildren(span) || span.hasAttribute("role") || span.closest(`[${T3PLUS.ownedAttr}], ${T3_SELECTORS.rowTitleShimmer}`)) continue;
       const value = ownText(span, text);
-      if (value.trim() && (label === value || label.startsWith(`${value}, `))) {
+      if (value.trim() && startsLabel(value)) {
         titleEl = span;
         title = value;
         break;

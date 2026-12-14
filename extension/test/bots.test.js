@@ -278,7 +278,7 @@ test("bot feed: parses t3plus-bots.json by thread id and builds the preview line
     version: 1,
     generatedAt: "2026-11-11T00:00:00Z",
     bots: {
-      "thread:mcp:abc:1": { text: "  Ran   the nightly sync.\nAll green. ", role: "assistant", at: "2026-11-11T00:00:00Z" },
+      "thread:mcp:abc:1": { text: "  Ran   the nightly sync.\nAll   green. \n  \n", role: "assistant", at: "2026-11-11T00:00:00Z" },
       bot1: { text: "check the deploy", role: "user" },
       "bad id": { text: "x" },
       empty: { text: "   " },
@@ -287,9 +287,10 @@ test("bot feed: parses t3plus-bots.json by thread id and builds the preview line
   const feed = parseBotFeedText(text);
   assert.deepEqual([...feed.entries.keys()], ["thread:mcp:abc:1", "bot1", "empty"]);
   assert.equal(threadIdFromKey("env-9:thread:mcp:abc:1"), "thread:mcp:abc:1", "thread ids may contain colons");
-  assert.equal(botPreviewText(feed, "env-9:thread:mcp:abc:1"), "Ran the nightly sync. All green.");
-  assert.equal(botPreviewText(feed, "env1:bot1"), "You: check the deploy");
-  assert.equal(botPreviewText(feed, "env1:empty"), "No messages yet", "in the feed, without a message");
+  assert.equal(botPreviewText(feed, "env-9:thread:mcp:abc:1"), "All green.");
+  assert.equal(botPreviewText(feed, "env1:bot1"), "暂无回复", "a prompt from an older feed is not a reply");
+  assert.equal(botPreviewText(feed, "env1:empty"), "暂无回复", "in the feed, without a reply");
+  assert.equal(botPreviewText({ ...feed, environmentId: "env1" }, "other:thread:mcp:abc:1"), "", "same thread id in a different environment");
   assert.equal(botPreviewText(feed, "env1:other"), "", "not in the feed at all: no claim about its messages");
   assert.equal(botPreviewText(null, "env1:bot1"), "", "no feed yet: no text rather than a wrong claim");
   for (const bad of ["", "nope", "{}", JSON.stringify({ version: 2, bots: {} })]) assert.equal(parseBotFeedText(bad), null);
@@ -533,7 +534,7 @@ test("bot feed carries model and computer (in the bot's tooltip in Settings)", a
   const { botMetaText } = await import("../src/botFeed.js");
   const feed = parseBotFeedText(JSON.stringify({ version: 1, bots: { b1: { text: "", model: "GPT-6.1 Sol", computer: "Studio" }, b2: { text: "hi" } } }));
   assert.equal(botMetaText(feed, "env:b1"), "GPT-6.1 Sol · Studio");
-  assert.equal(botPreviewText(feed, "env:b1"), "No messages yet");
+  assert.equal(botPreviewText(feed, "env:b1"), "暂无回复");
   assert.equal(botMetaText(feed, "env:b2"), "");
   assert.equal(botMetaText(null, "env:b1"), "");
 });

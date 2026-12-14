@@ -413,7 +413,7 @@ const LAYOUT_ATTRS = [
 /**
  * Tags T3's row lines so CSS can lay the bot out like a chat list entry:
  *   line 1: bot name ............ T3's status/time slot
- *   line 2: latest message, one line, truncated
+ *   line 2: last line of the latest reply, scrolling if it overflows
  * T3's branch line is hidden and the row body sizes to these two lines, so
  * every bot row is the same compact height whether or not T3 gave it a branch.
  * Newer builds let rows be arranged. With the title on the top line, that line
@@ -540,6 +540,49 @@ function clearBotLayout(row) {
 
 const swept = new WeakSet(); // documents cleared of v0.5's third line
 
+// T3 owns the title's text nodes. Measure the generated reply after layout so
+// a resized sidebar, status slot or font can change the distance without a poll.
+const replyObservers = new WeakMap();
+function resetReply(el) {
+  setVar(el, "--t3plus-reply-shift", null);
+  setVar(el, "--t3plus-reply-motion", null);
+  if (el.getAttribute("style") === "") el.removeAttribute("style");
+}
+function setReply(el, preview) {
+  const doc = el.ownerDocument;
+  const win = doc.defaultView;
+  if (el.getAttribute(T3PLUS.botTitleAttr) === preview) return;
+  setAttr(el, T3PLUS.botTitleAttr, preview);
+  let observer = replyObservers.get(doc);
+  observer?.unobserve(el);
+  resetReply(el);
+  if (!preview || !win?.ResizeObserver) return;
+  if (!observer) {
+    observer = new win.ResizeObserver((entries) => {
+      for (const { target, contentRect } of entries) {
+        if (!target.isConnected || !target.hasAttribute(T3PLUS.botTitleAttr)) {
+          observer.unobserve(target);
+          continue;
+        }
+        if (!contentRect.width) continue;
+        const width = parseFloat(win.getComputedStyle(target, "::after").width);
+        const travel = Math.ceil(width - contentRect.width);
+        if (!(travel > 1)) {
+          resetReply(target);
+          continue;
+        }
+        // Hold each end for about 1.25 s, even for a very long reply.
+        const seconds = Math.max(5, Math.round(travel / 40 + 2.5));
+        const hold = Math.round(1250 / seconds) / 10;
+        setVar(target, "--t3plus-reply-shift", `-${travel}px`);
+        setVar(target, "--t3plus-reply-motion", `t3plus-reply-scroll ${seconds}s linear(0, 0 ${hold}%, 1 ${100 - hold}%, 1) infinite`);
+      }
+    });
+    replyObservers.set(doc, observer);
+  }
+  observer.observe(el);
+}
+
 // Each bot row as it was last decorated: done again only when what it shows changed (its
 // face, name, status, message or subagents), a part of t3+'s in it went missing, or T3
 // changed something inside it (noteBotRowChanges). Every check redid every row's layout
@@ -579,7 +622,7 @@ export function noteBotRowChanges(records) {
  * t3+-owned avatar element. Idempotent: a row is decorated again only when
  * something it shows or holds changed, and then only changed values are
  * written. Undecorates rows that stopped being bots.
- * @param {(key: string) => string} previewFor latest-message line for a bot
+ * @param {(key: string, row: Element) => string} previewFor latest reply for a bot
  * @param {{ shape: string, color: string }} subagentLook subagents' shape and color
  *   (settings sidebar.subagentShape/Color): SAME_AS_BOT for their bot's
  */
@@ -589,7 +632,7 @@ export function decorateBotRows(doc, scan, bots, prefsByKey, previewFor = () => 
     const { row, titleEl } = bot.thread;
     botRows.add(row);
     const view = resolveBotPresentation(bot, prefsByKey[bot.key]);
-    const preview = previewFor(bot.key);
+    const preview = previewFor(bot.key, row);
     const subagents = subagentsFor(bot.key);
     const was = decorated.get(row);
     if (was && sameDecoration(was, row, bot, view, preview, subagents, subagentLook)) continue;
@@ -608,7 +651,7 @@ export function decorateBotRows(doc, scan, bots, prefsByKey, previewFor = () => 
     applyAvatarVars(avatar, view);
     setAttr(avatar, "data-status", bot.status);
 
-    if (titleEl) setAttr(titleEl, T3PLUS.botTitleAttr, preview);
+    if (titleEl) setReply(titleEl, preview);
     const strip = syncSubagents(doc, row, subagents, view, subagentLook);
     decorated.set(row, { status: bot.status, view, preview, subagents, look: subagentLook, titleEl, avatar, strip });
   }
@@ -724,7 +767,7 @@ export function undecorateBotRow(row) {
   row.removeAttribute("aria-description");
   if (row.getAttribute("style") === "") row.removeAttribute("style");
   clearBotLayout(row);
-  for (const el of row.querySelectorAll(`[${T3PLUS.botTitleAttr}]`)) el.removeAttribute(T3PLUS.botTitleAttr);
+  for (const el of row.querySelectorAll(`[${T3PLUS.botTitleAttr}]`)) setReply(el, null);
   for (const el of row.querySelectorAll(`[${T3PLUS.ownedAttr}]`)) el.remove();
 }
 
@@ -737,6 +780,9 @@ const NOT_BOT_PARTS = ".t3plus-profiles, [data-t3plus-profile-next], .t3plus-sta
 
 /** Removes all bot decoration under `root` (feature off, or stop). */
 export function clearBotDecoration(root) {
+  const doc = root.ownerDocument ?? root;
+  replyObservers.get(doc)?.disconnect();
+  replyObservers.delete(doc);
   for (const row of root.querySelectorAll(`[${T3PLUS.botAttr}]`)) undecorateBotRow(row);
   for (const el of root.querySelectorAll(`[${T3PLUS.ownedAttr}]`)) if (!el.closest(NOT_BOT_PARTS)) el.remove();
 }

@@ -127,12 +127,16 @@ const rem = (body, prop) => {
   return Number(match[1]);
 };
 
-test("bot rows: a 1.875rem avatar, name + a one-line truncated preview, same compact height for every bot", () => {
+test("bot rows have a distinct title above one reply line, with an ellipsis for reduced motion", () => {
   const avatar = ruleBody(".t3plus-bot-avatar");
-  assert.equal(rem(avatar, "width"), 1.875);
-  assert.equal(rem(avatar, "height"), 1.875);
+  assert.equal(rem(avatar, "width"), 2.125);
+  assert.equal(rem(avatar, "height"), 2.125);
   assert.match(avatar, /pointer-events:\s*none/);
   const preview = ruleBody("[data-t3plus-bot-title]::after");
+  assert.equal(rem(ruleBody("[data-t3plus-bot-top]::before"), "font-size"), 0.9375);
+  assert.equal(rem(preview, "font-size"), 0.75);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\[data-t3plus-bot-title\]::after\s*\{[^}]*animation: var\(--t3plus-reply-motion, none\)/);
+  assert.match(css, /:is\(:hover, :focus-visible\) \[data-t3plus-bot-title\]::after\s*\{\s*animation-play-state: paused/);
   assert.match(preview, /white-space:\s*nowrap/);
   assert.match(preview, /text-overflow:\s*ellipsis/);
   assert.equal(rem(preview, "line-height"), 1.25, "same height as T3's title line");

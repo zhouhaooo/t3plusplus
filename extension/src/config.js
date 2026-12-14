@@ -179,9 +179,11 @@ export const T3_SELECTORS = Object.freeze({
    *  title span, and that span without the copy (dir is left off a title with no letter). */
   rowSrOnlyTitle: ".sr-only:not([role])",
   rowVisibleTitle: 'span[aria-hidden="true"]',
+  /** Nightly 6158 also sets dir on the project, machine and branch. Only the
+   *  thread title has both text-start and text-sm, even without a direction. */
+  rowTextTitle: "span.text-start.text-sm",
+  rowRenameInput: 'input:not([type="hidden"])',
   rowDirTitle: "span[dir]",
-  /** The visible title span with its dir (rowVisibleTitle alone can be an icon's wrapper). */
-  rowVisibleDirTitle: 'span[aria-hidden="true"][dir]',
   /** The shimmering copy newer builds lay inside the title span while T3 writes a new title
    *  (ActivityShimmerOverlay: aria-hidden, its own spans hold the title again). */
   rowTitleShimmer: ".live-activity-focus",

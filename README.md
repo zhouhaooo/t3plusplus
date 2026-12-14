@@ -38,6 +38,10 @@ It depends on your T3 Code version:
 - **0.1.16-nightly.20261208.5927 and newer:** T3 shows t3+'s copy of its own page, chosen in View → Use Custom Frontend… (`setup` does this). A small script in that page connects to t3+'s service, a background process on 127.0.0.1, which loads t3+ into the page. Only T3's page and t3+'s own commands get in: each needs a token kept in `~/.t3plus/state`. When T3 Code updates, t3+ builds its copy again and T3 reloads into it. If the app is replaced while T3 Code is still open, t3+ waits until T3 Code starts again. T3 is never restarted. t3+ keeps one copy, so with two T3 apps open at once (say two channels), it follows the newest one.
 - **0.1.14 up to, but not including, 0.1.16-nightly.20261208.5927:** these can't load t3+. Update T3 Code.
 
+In New Bot, click the project below the name to open T3's “New thread in…” picker. Pick a project or “No project”, then confirm in New Bot. Returning from the picker keeps your name. On builds where the native picker can't be linked, a project list is shown instead.
+
+New Bot uses T3's own thread creation command. When t3+ rebuilds the custom frontend, it looks up that command's helpers in the installed build. Changes to these internal interfaces may still require a t3+ update.
+
 **T3 Code closes right after it opens?** You have t3+ 0.23 or older with a newer T3 Code. Run `git -C ~/.t3plus pull && sh ~/.t3plus/build.sh`, then open T3 Code.
 
 ## Glow and glass
@@ -72,7 +76,7 @@ Or use your own image:
 <tr valign="top">
 <td>
 
-Every thread is a pixel-art bot with a face, a name and its latest message.
+Each bot shows its animated face, thread name and the last non-empty line of its latest reply. The line scrolls only if it doesn't fit. Hover to pause and see T3's thread details. Right-click to rename the thread. Reduced motion keeps the preview still.
 
 - **Moods:** eyes closed when idle, animated while working.
 - **Subagents:** small faces under the bot. Finished ones dim.

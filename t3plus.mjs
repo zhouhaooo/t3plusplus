@@ -221,7 +221,7 @@ async function run(cmd, args) {
 // The code the service loaded when it started. One started before that code last changed (an
 // update) runs the old code: `on` has launchd start it anew first. A service launchd does not
 // run (started by hand) is left as it is, and `on` says so and goes on.
-const SERVICE_CODE = ["service.mjs", "frontend.mjs", "websocket.mjs", "app.mjs", "asar.mjs", "page-hooks.js", "frontend-boot.js"];
+const SERVICE_CODE = ["service.mjs", "frontend.mjs", "bot-map.mjs", "websocket.mjs", "app.mjs", "asar.mjs", "page-hooks.js", "frontend-boot.js"];
 const HERE = dirname(fileURLToPath(import.meta.url));
 export function serviceOutdated(status, dir = HERE) {
   const started = Date.parse(status?.startedAt);

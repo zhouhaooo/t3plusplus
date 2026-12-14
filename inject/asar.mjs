@@ -8,6 +8,10 @@
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { join } from "node:path";
 
+// The launch agents can run under T3's Electron binary as Node. Its fs would
+// otherwise treat app.asar as a directory, even for the frontend's statSync.
+if (process.versions.electron && process.env.ELECTRON_RUN_AS_NODE === "1") process.noAsar = true;
+
 // A name in the header that is a name: not one that would lead out of its folder once joined to a path.
 const plainName = (name) => name !== "" && name !== "." && name !== ".." && !/[/\\\0]/.test(name);
 

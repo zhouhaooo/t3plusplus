@@ -82,12 +82,13 @@ function loadWorker(home, { fs = realFs, t3Cli = "t3-not-installed" } = {}) {
 }
 const botsFeed = (home) => JSON.parse(readFileSync(join(home, "feeds", "t3plus-bots.json"), "utf8")).bots;
 
-test("bots: the latest message with text, plain (identifiers kept), the running subagents, model, computer and spend", async (t) => {
+test("bots: latest non-empty reply survives new prompts, with running subagents, model, computer and spend", async (t) => {
   const f = makeHome(t);
   f.thread("b1", "Fix parsing", { modelSelection: { model: "claude-opus-4-1", options: [{ id: "reasoningEffort", value: "high" }] } });
   f.message("b1", "user", 1, "Please rename it");
-  f.message("b1", "assistant", 2, "Renamed `user_id` to **account_id** in snake_case_name and _emphasis_.");
+  f.message("b1", "assistant", 2, "Earlier details. ".repeat(400) + "\r\nRenamed `user_id` to **account_id** in snake_case_name and _emphasis_.\r\n  \r\n");
   f.message("b1", "assistant", 3, ""); // the newest: no text yet
+  for (let minute = 4; minute < 12; minute++) f.message("b1", "user", minute, "Next request");
   f.subagent("b1", "r1", 1, "completed", "Old run");
   f.subagent("b1", "r2", 4, "running", "Check *user_id* usage");
   f.subagent("b1", "r2", 5, "completed", "Read config_file");
@@ -107,6 +108,17 @@ test("bots: the latest message with text, plain (identifiers kept), the running 
     subagents: [{ title: "Check user_id usage", status: "running" }, { title: "Read config_file", status: "completed" }],
     spend: { usd: 0.0135, tokens: 3300 },
   });
+  await worker.call("dispose");
+});
+
+test("bots: a reply ending in a code block shows just its last content line", async (t) => {
+  const f = makeHome(t);
+  f.thread("bot", "Report");
+  f.message("bot", "assistant", 1, "Output\n```text\nBuilding\nDone!\n```\n\n");
+  f.close();
+  const worker = loadWorker(f.home);
+  await worker.call("bots", { ids: ["bot"] });
+  assert.equal(botsFeed(f.home).bot.text, "Done!");
   await worker.call("dispose");
 });
 

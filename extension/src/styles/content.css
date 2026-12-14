@@ -290,13 +290,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 
 /* ---------- Sidebar: bot rows ---------- */
 
-/* A bot row reads like a chat-list entry (Grok-style):
-     [avatar]  Bot name ................ time/status
-               Latest message, clamped to the lines
-               T3's row already has
-   T3 still owns the row and its height: t3+ only hides the project/pin,
-   branch and provider icons, swaps the title text for the latest message,
-   and adds one avatar element. */
+/* Keep T3's row, hover target, menu and status controls. Each bot has a
+   portrait on the left and a name over one line of reply text on the right. */
 [data-t3plus-bot] {
   position: relative;
 }
@@ -307,10 +302,11 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 [data-t3plus-bot-body] {
   height: auto !important;
   min-height: 0 !important;
-  padding-left: 3rem !important;
+  padding-left: 3.375rem !important;
 }
 
-[data-t3plus-bot-hide] {
+/* React focuses the rename input before the next sidebar scan. */
+[data-t3plus-bot-hide]:not(:has(input)) {
   display: none !important;
 }
 
@@ -323,8 +319,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--foreground);
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.9375rem;
+  font-weight: 600;
   line-height: 1.25rem;
 }
 
@@ -335,8 +331,9 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
    uses secondary-label shades; failed threads are 95%. :where(): the title's
    classes add no weight, or they outranked hover, focus and the open thread below. */
 [data-t3plus-bot]:where(:has([data-t3plus-bot-title].font-normal)) [data-t3plus-bot-top]::before {
-  font-weight: 400;
+  font-weight: 500;
 }
+[data-t3plus-bot]:where(:has([data-t3plus-bot-title].text-sidebar-foreground\/75)) [data-t3plus-bot-top]::before,
 [data-t3plus-bot]:where(:has([data-t3plus-bot-title].text-foreground\/75)) [data-t3plus-bot-top]::before {
   color: color-mix(in srgb, var(--foreground) 75%, transparent);
 }
@@ -361,18 +358,25 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   color: var(--foreground);
 }
 
-/* Line 2: the latest message, one line, truncated. */
+/* Line 2: measure only the reply, independent of T3's hidden title and its
+   direction. Keep the original text in place for T3 and accessibility. */
 [data-t3plus-bot-title] {
   /* The span still holds T3's raw title (with the marker): hide its text and
      show the preview from the attribute. T3's sr-only title is untouched. */
   display: block !important;
-  min-width: 0;
+  min-width: 0 !important;
   /* Newer builds hold a title to its text's width when a spacer shares its line. The
      spacer is hidden here, so the message fills the line and T3's time stays at its end. */
   max-width: none;
   flex: 1 1 auto !important;
   overflow: hidden;
   font-size: 0 !important;
+  line-height: 0 !important;
+  direction: ltr;
+  text-align: left;
+}
+[data-t3plus-bot-title] > .live-activity-focus {
+  display: none;
 }
 
 [data-t3plus-bot-title]::after {
@@ -383,9 +387,28 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   white-space: nowrap;
   /* T3's secondary text (branch, time) uses text-secondary-label. */
   color: var(--secondary-label, var(--sidebar-muted-foreground, var(--muted-foreground)));
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-weight: 400;
   line-height: 1.25rem;
+  unicode-bidi: plaintext;
+  pointer-events: none;
+}
+
+/* Only overflow gets a motion value. Pause at both ends and while reading
+   the hover card. Reduced motion keeps the normal one-line ellipsis. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-t3plus-bot-title]::after {
+    width: max-content;
+    animation: var(--t3plus-reply-motion, none);
+  }
+  [data-t3plus-bot]:is(:hover, :focus-visible) [data-t3plus-bot-title]::after {
+    animation-play-state: paused;
+  }
+}
+@keyframes t3plus-reply-scroll {
+  from { transform: translateX(0); }
+  99% { opacity: 1; }
+  to { transform: translateX(var(--t3plus-reply-shift)); opacity: 0; }
 }
 
 /* A title on T3's bottom line (newer builds let rows be arranged) sits as far below
@@ -437,6 +460,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
    becomes two: name + status, then the latest message on the title span. */
 [data-t3plus-bot-body="slim"] > [data-t3plus-bot-top] {
   display: grid !important;
+  width: 100%;
+  min-width: 0;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 1.25rem 1.25rem;
   column-gap: 0.5rem;
@@ -540,8 +565,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   z-index: 20;
   left: 0.625rem;
   top: 50%;
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 2.125rem;
+  height: 2.125rem;
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -2705,12 +2730,66 @@ html[data-t3plus-profile-drag] .t3plus-profile-dot[data-over] {
 }
 .t3plus-new-bot-dialog form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
   padding: 1rem;
   font-size: 0.875rem;
 }
 .t3plus-new-bot-dialog label {
   font-weight: 600;
+}
+.t3plus-bot-project {
+  min-width: 0;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--input, var(--border));
+  border-radius: calc(var(--radius, 0.5rem) - 2px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+button.t3plus-bot-project {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+}
+button.t3plus-bot-project::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline-end: 0.25rem;
+  border-block-start: 1.5px solid;
+  border-inline-end: 1.5px solid;
+  transform: rotate(45deg);
+}
+.t3plus-bot-project > span:first-child,
+.t3plus-bot-project small {
+  color: var(--muted-foreground);
+}
+.t3plus-bot-project > span > span,
+.t3plus-bot-project small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t3plus-bot-project small {
+  font-size: 0.75rem;
+}
+.t3plus-bot-project:hover:enabled {
+  background: var(--contrast-accent, var(--accent));
+}
+.t3plus-bot-project:focus-visible {
+  outline: 2px solid var(--contrast-ring, var(--ring, var(--primary)));
+  outline-offset: 1px;
+}
+.t3plus-bot-project:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .t3plus-new-bot-dialog [role="alert"] {
   margin: 0;

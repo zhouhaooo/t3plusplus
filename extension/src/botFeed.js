@@ -1,8 +1,9 @@
 import { BOT_LIMITS, STORAGE_KEYS } from "./config.js";
 import { BOT_FEED_ENDPOINT, CONFIG_LIMITS } from "./hosts.js";
 import { createCachedFeed } from "./runtimeFetch.js";
+import { lastReplyLine, plain } from "../../inject/bot-preview.js";
 
-// t3plus-bots.json: the latest message of each bot thread, published by
+// t3plus-bots.json: the latest reply of each bot thread, published by
 // server/publish_bot_feed.py, or in the desktop app by inject/feeds-worker.js (both
 // read-only on T3's database). Format v1, as read here (other fields are ignored):
 //   { version: 1, generatedAt, environmentId,
@@ -11,7 +12,7 @@ import { createCachedFeed } from "./runtimeFetch.js";
 // subagents: the latest run's subagents while any of them is still working.
 // Keyed by thread id (the part of the sidebar key after "<environmentId>:").
 
-/** @returns {{ entries: Map<string, { text, role, at }>, generatedAt: string | null } | null} */
+/** @returns {{ entries: Map<string, { text, role, at }>, environmentId: string | null, generatedAt: string | null } | null} */
 export function parseBotFeedText(text) {
   if (typeof text !== "string" || !text.trim() || text.length > CONFIG_LIMITS.maxChars) return null;
   let raw;
@@ -25,7 +26,9 @@ export function parseBotFeedText(text) {
   for (const [threadId, entry] of Object.entries(raw.bots).slice(0, BOT_LIMITS.maxBots * 4)) {
     if (!entry || typeof entry !== "object" || !threadId || /\s/.test(threadId)) continue;
     const short = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
-    const clean = short(entry.text, BOT_LIMITS.maxPreviewChars);
+    // The desktop feed already contains plain text. Older feeds can still have line breaks.
+    const line = lastReplyLine(entry.text, (s) => short(s, BOT_LIMITS.maxPreviewChars * 2));
+    const clean = [...line].slice(0, BOT_LIMITS.maxPreviewChars).join("");
     const model = short(entry.model, 32);
     const computer = short(entry.computer, 32);
     const subagents = (Array.isArray(entry.subagents) ? entry.subagents : [])
@@ -35,8 +38,7 @@ export function parseBotFeedText(text) {
     const spendUsd = Number(entry.spend?.usd);
     const spendTokens = Number(entry.spend?.tokens);
     const spend = Number.isFinite(spendUsd) && Number.isFinite(spendTokens) && spendTokens > 0 ? { usd: Math.max(0, spendUsd), tokens: Math.max(0, Math.round(spendTokens)) } : null;
-    // Kept even when empty: an entry says the feed covers the thread (it has no
-    // messages yet); a thread with none is one the feed does not cover.
+    // An empty entry means a covered thread with no reply yet.
     entries.set(threadId, {
       text: clean,
       role: entry.role === "user" ? "user" : "assistant",
@@ -47,7 +49,11 @@ export function parseBotFeedText(text) {
       spend,
     });
   }
-  return { entries, generatedAt: typeof raw.generatedAt === "string" ? raw.generatedAt.slice(0, 40) : null };
+  return {
+    entries,
+    environmentId: typeof raw.environmentId === "string" ? raw.environmentId : null,
+    generatedAt: typeof raw.generatedAt === "string" ? raw.generatedAt.slice(0, 40) : null,
+  };
 }
 
 /** Thread id from a sidebar key "<environmentId>:<threadId>" (thread ids may contain ":"). */
@@ -56,16 +62,86 @@ export const threadIdFromKey = (key) => {
   return i < 0 ? String(key) : String(key).slice(i + 1);
 };
 
-/**
- * Preview line for a bot row: "You: …" for the user's own last message. Empty for a
- * thread the feed does not cover (a publisher that only covers marked threads, a
- * remote environment, beyond its cap): "No messages yet" only when it says so.
- */
+/** Old feeds may hold a prompt. Never show that or another machine's reply. */
 export function botPreviewText(feed, key) {
+  if (feed?.environmentId && !key.startsWith(feed.environmentId + ":")) return "";
   const entry = feed?.entries.get(threadIdFromKey(key));
   if (!entry) return "";
-  if (!entry.text) return "No messages yet";
-  return entry.role === "user" ? `You: ${entry.text}` : entry.text;
+  return entry.role === "user" || !entry.text ? "暂无回复" : entry.text;
+}
+
+/** The last content line of the most recent assistant reply. */
+function lastReply(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role !== "assistant") continue;
+    const text = lastReplyLine(m.text, (line) => plain(line, BOT_LIMITS.maxPreviewChars));
+    if (text) return text;
+  }
+  return "暂无回复";
+}
+
+// Only visible linked-machine bots need T3's live thread subscription. Never
+// persist their replies in this machine's feed or hold a detached row open.
+export function createRemoteReplies(win, load, changed) {
+  const rows = new Map();
+  let source, loading;
+  function show(entry, visible) {
+    if (!visible) {
+      entry.off?.();
+      entry.off = null;
+    } else if (!entry.off) {
+      try {
+        entry.off = source.subscribe(entry.key, (messages) => {
+          const text = lastReply(messages);
+          if (entry.text === text) return;
+          entry.text = text;
+          changed();
+        });
+      } catch {
+        // An unavailable thread must not interfere with T3's own row.
+      }
+    }
+  }
+  const observer = win.IntersectionObserver && new win.IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const entry = rows.get(target);
+      if (entry) show(entry, isIntersecting);
+    }
+  });
+  return {
+    sync(bots) {
+      if (!source) {
+        if (bots.length && !loading) {
+          loading = load(win).then((value) => { source = value; changed(); }).catch(() => {});
+        }
+        return;
+      }
+      const wanted = new Map();
+      for (const { key, thread } of bots) {
+        if (thread.row && !key.startsWith(source.localId + ":")) wanted.set(thread.row, key);
+      }
+      for (const [row, entry] of rows) {
+        if (wanted.get(row) === entry.key) continue;
+        observer?.unobserve(row);
+        show(entry, false);
+        rows.delete(row);
+      }
+      for (const [row, key] of wanted) {
+        if (rows.has(row)) continue;
+        const entry = { key };
+        rows.set(row, entry);
+        if (observer) observer.observe(row);
+        else show(entry, true);
+      }
+    },
+    preview(row) { return rows.get(row)?.text; },
+    stop() {
+      observer?.disconnect();
+      for (const entry of rows.values()) show(entry, false);
+      rows.clear();
+    },
+  };
 }
 
 /** What the thread has cost so far ({ usd, tokens }), or null. */

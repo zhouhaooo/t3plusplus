@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadBotClient } from "../src/botClient.js";
+import { botMapper } from "../../inject/bot-map.mjs";
+import { loadBotClient, loadBotReplies } from "../src/botClient.js";
+import { createRemoteReplies } from "../src/botFeed.js";
 import { DEFAULT_BOT_MARKER, STORAGE_KEYS } from "../src/config.js";
 import { normalizeManualBots } from "../src/bots.js";
 import { suggestName } from "../src/newBot.js";
@@ -25,6 +27,7 @@ async function setup() {
   const win = dom.window;
   const doc = win.document;
   win.HTMLDialogElement.prototype.showModal = function () { this.open = true; this.querySelector("input").focus(); };
+  win.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const created = [];
   const prompts = new Map();
   const draft = {
@@ -33,7 +36,7 @@ async function setup() {
     getDraftSession: (id) => id === "abc" ? { environmentId: "env", projectId: "draft-project" } : null,
   };
   const runtime = {
-    Nw: { get: () => true }, Ko: { getState: () => draft }, mt: () => ({}),
+    Nw: { get: () => true }, Ko: { getState: () => draft }, mt: () => ({}), Oa: { label: ["web-primary-environment-id"] },
     Qt: () => ({ serverConfig: { settings: {} } }), $t: () => [],
     Ca: () => ({ settings: { defaultModelSelection: selection, defaultRuntimeMode: "on-request" } }),
     Pv: ({ defaultSelection }) => ({ selection: defaultSelection }), Wc: () => null,
@@ -44,9 +47,15 @@ async function setup() {
     },
   };
   const sidebar = {
-    YS: { create: { label: "environment-data:commands:thread:create" } },
+    YS: { create: { label: "environment-data:commands:thread:create", run() {} } },
     Fp: ({ threadId }) => threadId === "old" ? project : null,
-    Mp: () => ({}), Np: () => [], Th: () => ({}), $d: { getState: () => ({}) }, Cm: () => true,
+    Mp: (ref) => sidebar.Np().find((p) => ref.environmentId === p.environmentId && ref.projectId === p.id),
+    Np: () => [
+      { environmentId: "env", id: "here", title: "Local", workspaceRoot: "/local" },
+      { environmentId: "remote", id: "other", title: "Remote", workspaceRoot: "/remote" },
+    ],
+    Th: () => ({}), $d: { getState: () => ({ projectOrder: [] }) }, Cm: () => true,
+    Oo: ({ groups }) => ({ projectGroups: groups }), Mu: () => null,
     To: () => [{ projectKey: "work", targetProject: { environmentId: "remote", id: "other" } }],
     wo: ({ groups }) => groups, xm: async () => {},
     Ip: () => [
@@ -75,6 +84,185 @@ async function setup() {
   const confirm = () => el('dialog [type="submit"]').click();
   return { win, doc, app, runtime, draft, sidebar, storage, created, prompts, el, show, confirm, connect };
 }
+
+test("linked bots use the visible thread's latest assistant reply and release T3's subscription", async () => {
+  const dom = createDom("/", '<link rel="modulepreload" href="/assets/thread.js">');
+  const win = dom.window;
+  const ref = { environmentId: "work", threadId: "thread:one" };
+  let send, visible, updates = 0, released = 0;
+  const observed = new Set();
+  win.IntersectionObserver = class {
+    constructor(cb) { visible = (target, isIntersecting) => cb([{ target, isIntersecting }]); }
+    observe(row) { observed.add(row); }
+    unobserve(row) { observed.delete(row); }
+    disconnect() { observed.clear(); }
+  };
+  win.__t3plusBoot = { botBindings: Object.fromEntries(["thread", "registry", "primary"].map((name) => [name, { file: "thread.js", name }])) };
+  const mod = {
+    primary: { label: ["web-primary-environment-id"] },
+    thread() {},
+    registry: {
+      get: () => "local",
+      subscribe(atom, cb, options) {
+        assert.deepEqual(atom, ref);
+        assert.ok(options.immediate);
+        send = (messages, environmentId = "work") => cb({ environmentId, projection: { thread: { id: ref.threadId }, messages } });
+        send([{ role: "user", text: "private prompt" }]);
+        return () => { released++; };
+      },
+    },
+    store: { threadAtom: (ref) => ref, visibleTurnItemsAtom() {} },
+  };
+  const replies = createRemoteReplies(win, () => loadBotReplies(win, () => mod), () => { updates++; });
+  const row = win.document.createElement("div");
+  const bots = [{ key: "work:thread:one", thread: { row } }, { key: "local:thread:one", thread: { row: win.document.body } }];
+  replies.sync(bots);
+  await settle();
+  replies.sync(bots);
+  assert.deepEqual([...observed], [row]);
+  assert.equal(send, undefined, "nothing fetched for hidden rows");
+  visible(row, true);
+  assert.equal(replies.preview(row), "暂无回复");
+  send([{ role: "assistant", text: "Other" }], "other");
+  assert.equal(replies.preview(row), "暂无回复");
+  const messages = [{ role: "assistant", text: "First" }, { role: "assistant", text: "**更新**\n [完成](url)" }, { role: "user", text: "Next" }, { role: "assistant", text: "" }];
+  send(messages);
+  assert.equal(replies.preview(row), "完成");
+  const n = updates;
+  send(messages);
+  replies.sync(bots);
+  assert.equal(updates, n, "no resubscribe or redrawing identical replies");
+  send([{ role: "assistant", text: "前文".repeat(4000) + "\r\n~~~sh\r\necho ok\r\n~~~\r\n \t" }]);
+  assert.equal(replies.preview(row), "echo ok", "select the last line before trimming to preview length");
+  send([{ role: "assistant", text: "标题\r最后一行\r" }, { role: "assistant", text: "\n```\n " }]);
+  assert.equal(replies.preview(row), "最后一行", "an empty code fence is not a reply");
+  send([{ role: "assistant", text: "🤖".repeat(400) }]);
+  assert.equal(replies.preview(row), "🤖".repeat(279) + "…");
+  visible(row, false);
+  assert.equal(released, 1);
+  visible(row, true);
+  replies.sync([]);
+  assert.equal(released, 2);
+  assert.equal(replies.preview(row), undefined);
+  replies.sync(bots);
+  visible(row, true);
+  replies.stop();
+  assert.equal(released, 3);
+  assert.equal(observed.size, 0);
+});
+
+function installPalette(win) {
+  let state = { open: false, session: 5 };
+  const listeners = new Set();
+  const palette = {
+    getState: () => state,
+    setState: (next) => {
+      state = { ...state, ...next };
+      for (const listener of listeners) listener(state);
+    },
+    subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+  };
+  win.__t3plusBotPalette = () => palette;
+  return {
+    palette, listeners,
+    async finish(ref) {
+      const { openIntent } = state;
+      assert.equal(openIntent.kind, "new-thread-in");
+      palette.setState({ open: false, openIntent: null });
+      if (ref) await openIntent.t3plusPick(ref);
+      await settle();
+    },
+  };
+}
+
+test("the native picker preserves the name and switches the Bot's project and environment only on confirmation", async () => {
+  const { win, created, el, show, confirm, runtime } = await setup();
+  const { palette, listeners, finish } = installPalette(win);
+  runtime.Qt = (id) => ({ label: id, serverConfig: { settings: { id } } });
+  runtime.Ca = ({ id }, projectId) => ({ settings: { defaultModelSelection: { model: id + "/" + projectId } } });
+  const name = await show();
+  name.value = "自由命名";
+  const button = el("button.t3plus-bot-project");
+  assert.match(button.title, /Local.*local/);
+  button.click();
+  assert.equal(el("dialog").open, false);
+  assert.equal(palette.getState().session, 6);
+  confirm();
+  await finish({ environmentId: "remote", projectId: "other" });
+  assert.equal(el("dialog").open, true);
+  assert.equal(name.value, "自由命名");
+  assert.match(button.title, /Remote.*remote.*\/remote/);
+  button.click();
+  await finish(); // Escape, Back, or dismissing the palette
+  assert.match(button.title, /Remote/);
+  assert.equal(listeners.size, 0);
+  assert.equal(created.length, 0);
+  confirm();
+  assert.equal(button.disabled, true);
+  await settle();
+  assert.equal(created.length, 1);
+  assert.equal(created[0].environmentId, "remote");
+  assert.equal(created[0].input.projectId, "other");
+  assert.equal(created[0].input.title, "自由命名");
+  assert.deepEqual(created[0].input.modelSelection, { model: "remote/other" });
+});
+
+test("No project opens T3's scratch project only after confirmation", async () => {
+  const { win, runtime, sidebar, created, el, show, confirm } = await setup();
+  const { finish } = installPalette(win);
+  let opened = 0;
+  sidebar.projects = { openScratch: { label: "environment-data:projects:open-scratch", run() {} } };
+  const run = runtime.gE;
+  runtime.gE = (registry, command, args) => {
+    if (command !== sidebar.projects.openScratch) return run(registry, command, args);
+    opened++;
+    assert.equal(args.environmentId, "remote");
+    return { _tag: "Success", value: { environmentId: "remote", id: "other" } };
+  };
+  await show();
+  el("button.t3plus-bot-project").click();
+  await finish({ environmentId: "remote", projectId: null });
+  assert.match(el("button.t3plus-bot-project").title, /无项目/);
+  assert.equal(opened, 0);
+  assert.equal(created.length, 0);
+  confirm();
+  await settle();
+  assert.equal(opened, 1);
+  assert.equal(created[0].input.projectId, "other");
+  assert.equal(created[0].environmentId, "remote");
+});
+
+test("stopping the extension closes only its own picker and leaves no subscription", async () => {
+  const { win, el, show, app, created } = await setup();
+  const { palette, listeners } = installPalette(win);
+  await show(true);
+  const button = el("button.t3plus-bot-project");
+  assert.match(button.title, /Remote/);
+  button.click();
+  assert.equal(listeners.size, 1);
+  app.stop();
+  await settle();
+  assert.equal(listeners.size, 0);
+  assert.equal(palette.getState().open, false);
+  assert.equal(el("dialog"), null);
+  assert.equal(created.length, 0);
+});
+
+test("without a palette hook the project list can change the target or supply a missing default", async () => {
+  const { win, sidebar, el, show, confirm, created } = await setup();
+  sidebar.To = () => [];
+  const name = await show(true);
+  assert.equal(el("dialog [type=submit]").disabled, true);
+  const select = el("select.t3plus-bot-project");
+  assert.equal(select.selectedIndex, 0);
+  select.selectedIndex = 2;
+  select.dispatchEvent(new win.Event("change"));
+  assert.ok(name.value);
+  confirm();
+  await settle();
+  assert.equal(created[0].input.projectId, "other");
+  assert.equal(created[0].environmentId, "remote");
+});
 
 test("New Bot suggests a different unused name, supports cancel, Escape and backdrop, and cleans up", async () => {
   const { win, app, doc, created, el, show, confirm, connect } = await setup();
@@ -224,7 +412,7 @@ test("draft, project and folder targets use the native project refs", async () =
   assert.deepEqual(client.project("/projects/work"), { environmentId: "remote", projectId: "other" });
   assert.deepEqual(client.project("/"), project);
   assert.equal(client.project("/env/old", "missing"), null);
-  sidebar.$d.getState = () => ({ sidebarProjectScopeKeys: ["work"] });
+  sidebar.$d.getState = () => ({ projectOrder: [], sidebarProjectScopeKeys: ["work"] });
   sidebar.Oo = ({ groups, keys }) => ({ projectGroups: groups.filter((g) => keys.includes(g.projectKey)) });
   sidebar.Mu = ({ scopedProjectGroups }) => ({ environmentId: scopedProjectGroups[0].targetProject.environmentId, projectId: "other" });
   assert.deepEqual((await connect()).project("/env/old"), { environmentId: "remote", projectId: "other" });
@@ -234,11 +422,85 @@ test("unknown builds and unrelated preloads never dispatch or import a guessed m
   const { win, doc, created, sidebar, show, el } = await setup();
   sidebar.YS.create.label = "unrelated";
   await show();
-  assert.match(el("dialog [role=alert]").textContent, /不支持/);
+  assert.match(el("dialog [role=alert]").textContent, /未能识别/);
   assert.ok(el("dialog [type=submit]").disabled);
   doc.head.querySelector("link").href = "https://other.invalid/assets/diffRendering-CKlYK1FA.js";
-  await assert.rejects(loadBotClient(win, () => assert.fail("unexpected import")), /不支持/);
+  const imports = [];
+  await assert.rejects(loadBotClient(win, (url) => imports.push(url)), /未能识别/);
+  assert.deepEqual(imports, []);
   assert.deepEqual(created, []);
+});
+
+test("a repacked frontend resolves the new imports, exports and creation command", async () => {
+  const { win, doc, created, runtime, sidebar } = await setup();
+  for (const link of doc.querySelectorAll("link")) link.remove();
+  const mapper = botMapper();
+  // Two callbacks use the same local name. Only the second reads the last project.
+  mapper.script("entry.js", `
+    import{a as bad,b as reg,c as layout,d as ready,g as groups,h as config,i as primary,j as env,k as resolve,l as drafts,m as model,p as project,q as projects,r as providers,s as select}from"./native.js";
+    import{x as last,y as choose}from"./routes.js";
+    let unrelated=()=>{let e=bad();return e},current=()=>{let e=last(),n=f();return{activeDraftThread:n,activeThread:null,defaultProjectRef:choose(projects(),layout.getState().projectOrder,e,reg.get(ready(e)),groups(config()))}};
+    let options={primaryEnvironmentId:reg.get(primary),resolveEnvironmentLabel:f};
+    d.applyStickyState(t);let a=project(u),b=env(u.environmentId)?.serverConfig?.settings,c=providers(u.environmentId)??[];
+    let def=a?resolve(b,u.projectId,a??void 0).settings.defaultModelSelection:null;
+    select({defaultSelection:def??(drafts.getState().stickyActiveProvider!==null||!a?null:model(c,b,u.projectId)),fallbackSelection:null});
+  `);
+  const wait = "function wait(e,t=5e3){return f({registry:r,atom:a.threadShellAtom(e),predicate:n=>n!==null,timeoutMs:t})}";
+  mapper.script("native.js", `
+    function thread(e){return r.get(a.threadShellAtom(e))}
+    function threads(){return r.get(a.threadShellsAtom)}
+    function project(e){return r.get(a.projectAtom(e))}
+    function projects(){return r.get(a.projectsAtom)}
+    function providers(e){return r.get(a.providersByEnvironmentAtom).get(e)}
+    function select(e){let d=e.explicitSelection??e.defaultSelection}
+    function run(r,c,i,o={},l=console){return f(g(()=>c.run(r,i)),{...o,label:o.label??c.label},l)}
+    function groups(e){return f({projects:e.projects,groupScratchProjects:e.groupScratchProjects})}
+    function scope(e){return{projectScopeKeys:k,projectGroups:g,scopedProjectKeys:s}}
+    function scoped(e){let[a,...b]=e.scopedProjectGroups;if(e.shiftKey)return a}
+    function targets(e){let p=e.preferredProjectRef,g=e.groups.flatMap(f)}
+    ${wait}
+    function deleted(e,t=5e3){return f({registry:r,atom:a.threadShellAtom(e),predicate:n=>n===null,timeoutMs:t})}
+    export{thread as t,threads as u,project as p,projects as q,providers as r,select as s,run as $R,groups as v,scope as w,scoped as z,targets as T,wait as W,deleted as D}
+  `);
+  const bindings = mapper.bindings();
+  assert.deepEqual(bindings.lastProject, { file: "routes.js", name: "x" });
+  assert.deepEqual(bindings.waitForShell, { file: "native.js", name: "W" });
+  win.__t3plusBoot = { botBindings: bindings };
+  const native = {
+    b: runtime.Nw, c: sidebar.$d, d: sidebar.Cm, g: sidebar.Th, h: runtime.mt, i: runtime.Oa,
+    j: runtime.Qt, k: runtime.Ca, l: runtime.Ko, m: runtime.Wc, p: sidebar.Mp, q: sidebar.Np,
+    r: runtime.$t, s: runtime.Pv, t: sidebar.Fp, u: sidebar.Ip, $R: runtime.gE, v: sidebar.To,
+    w: sidebar.Oo, z: sidebar.Mu, T: sidebar.wo, W: sidebar.xm, C: sidebar.YS,
+  };
+  const routes = { x: () => "last", y: (_, __, last) => last === "last" ? project : null };
+  const imports = [];
+  const connect = () => loadBotClient(win, (url) => {
+    imports.push(url);
+    return url.endsWith("/native.js") ? native : routes;
+  });
+  doc.head.innerHTML += '<link rel="modulepreload" href="/assets/native.js"><link rel="modulepreload" href="/assets/routes.js">';
+  const client = await connect();
+  assert.equal(imports.length, 2);
+  assert.deepEqual(client.project("/"), project);
+  await client.create(client.project("/env/old"), "灯塔", null);
+  assert.equal(created[0].input.title, "灯塔");
+  assert.deepEqual(created[0].input.modelSelection, selection);
+
+  native.duplicate = { create: { ...native.C.create } };
+  await assert.rejects(connect(), /未能识别/);
+  delete native.duplicate;
+  delete native.$R;
+  await assert.rejects(connect(), /未能识别/);
+  imports.length = 0;
+  mapper.script("other.js", wait + "export{wait}");
+  win.__t3plusBoot.botBindings = mapper.bindings();
+  assert.equal(win.__t3plusBoot.botBindings.waitForShell, undefined);
+  await assert.rejects(connect(), /未能识别/);
+  win.__t3plusBoot.botBindings = bindings;
+  doc.querySelector('link[href="/assets/routes.js"]').href = "https://other.invalid/assets/routes.js";
+  await assert.rejects(connect(), /未能识别/);
+  assert.deepEqual(imports, []);
+  assert.equal(created.length, 1);
 });
 
 test("suggestions and Bot choices stay independent beyond the noun list and 200 threads", () => {

@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { openAsar } from "../../inject/asar.mjs";
+import { withBotPicker } from "../../inject/bot-map.mjs";
 import { customFrontendSupported } from "../../inject/app.mjs";
 import { buildFrontend, bundledClientInfo, frontendState, refreshBoot } from "../../inject/frontend.mjs";
+import { BOT_ROLES } from "../src/botClient.js";
 import { writeAsar } from "./folder-world.mjs";
 
 const { bootScript, HOOKS_SOURCE } = createRequire(import.meta.url)("../../inject/page-hooks.js");
@@ -168,10 +170,63 @@ test("builder: every file of the bundled page, the boot stub first in head, the 
     menu: "rewritten",
     builtBy: VERSION,
     bootHash: createHash("sha256").update(boot).digest("hex"),
+    botMapHash: createHash("sha256").update(readFileSync(new URL("../../inject/bot-map.mjs", import.meta.url))).digest("hex"),
+    botBindings: {},
   });
   assert.deepEqual(readdirSync(w.home), ["frontend"], "no frontend.next or frontend.old left");
   // index.html holds the service's token: it and its folder are this user's only.
   assert.deepEqual([statSync(dir).mode & 0o777, statSync(join(dir, "index.html")).mode & 0o777], [0o700, 0o600]);
+});
+
+test("builder: a pre-Bot stamp is rebuilt once and new exports replace the previous build's", (t) => {
+  const script = (name) => `function x(){return a.get(b.threadShellsAtom)}export{x as ${name}}`;
+  const w = world(t, { client: { "assets/one.js": script("a") } });
+  const { stamp } = w.build();
+  const file = join(w.home, "frontend", "t3plus-frontend.json");
+  delete stamp.botMapHash;
+  delete stamp.botBindings;
+  writeFileSync(file, JSON.stringify(stamp));
+  assert.equal(w.build().swapped, true);
+  const current = w.build();
+  assert.equal(current.swapped, false);
+  assert.deepEqual(current.stamp.botBindings, { threads: { file: "one.js", name: "a" } });
+  writeAsar(w.asar, { [`${CLIENT}/index.html`]: INDEX, [`${CLIENT}/assets/two.js`]: { unpacked: script("$B") } });
+  assert.deepEqual(w.build().stamp.botBindings, { threads: { file: "two.js", name: "$B" } });
+});
+
+test("builder: a Bot palette takes over only its own project, scratch and back actions", async (t) => {
+  const script = `
+    const none=\`new-thread-in:no-project\`,store={},ref=(environmentId,projectId)=>({environmentId,projectId});
+    function active(){let{open:t,mode:n}=store.getState();if(!t||n===\`command\`)return false}
+    function items(e,start,scratch){
+      let {openChildSearch:o,setOpen:s}=e,env="host",copy=x=>x,w={current:0},cache={invalidate(){}};
+      let group=copy((()=>{let r=copy({currentProjectKey:null,runProject:async a=>{let useCurrent=false;await start(useCurrent?current:ref(a.environmentId,a.id))}});if(env===null)return r;
+      let i=1,list=[r];return[r,{shortcutCommand:\`chat.newWithoutProject\`,run:()=>scratch(env)},...list.slice(i)]})(),copy(\`new-thread-in\`));
+      let back=copy(()=>{w.current+=1,cache.invalidate(),w.current+=1,s({type:\`back\`})});
+      return [...group,back];
+    }
+  `;
+  const w = world(t, { client: { "assets/ui.js": script + MENU_JS } });
+  w.build();
+  const patched = readFileSync(join(w.home, "frontend/assets/ui.js"), "utf8");
+  assert.ok(patched.includes(OWN));
+  const win = {};
+  const items = new Function("window", patched + "\nreturn items;")(win);
+  assert.ok(win.__t3plusBotPalette());
+  const events = [];
+  const log = (value) => events.push(value);
+  for (const bot of [false, true]) {
+    const [project, none, back] = items({ setOpen: log, openIntent: bot ? { t3plusPick: log } : null },
+      () => log("thread"), () => log("scratch"));
+    await project.runProject({ environmentId: "remote", id: "two" });
+    await none.run();
+    back();
+  }
+  assert.deepEqual(events, ["thread", "scratch", { type: "back" },
+    { environmentId: "remote", projectId: "two" }, { environmentId: "host", projectId: null }, false]);
+  for (const unknown of [script + script, script.replace("runProject:", "changed:")]) {
+    assert.equal(withBotPicker(unknown), unknown, "an incomplete or ambiguous hook leaves T3 intact");
+  }
 });
 
 test("builder: with no menu call, or two, T3's page is left as it is and the stamp says unrewritten", (t) => {
@@ -349,7 +404,7 @@ test("builder: by default the boot stub is inject/frontend-boot.js with the page
 
 // The real app, read only: T3PLUS_TEST_APP=<path to a T3 Code .app that loads custom frontends>.
 const REAL = process.env.T3PLUS_TEST_APP;
-test("builder: the real app's page, 1101 files, its one menu call rewritten, in well under a second", { skip: !(REAL && existsSync(join(REAL, "Contents/Resources/app.asar"))) && "set T3PLUS_TEST_APP to a T3 Code app to build from it" }, (t) => {
+test("builder: the real app's files, menu call and New Bot bindings", { skip: !(REAL && existsSync(join(REAL, "Contents/Resources/app.asar"))) && "set T3PLUS_TEST_APP to a T3 Code app to build from it" }, (t) => {
   const home = mkdtempSync(join(tmpdir(), "t3plus-frontend-real-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   assert.equal(customFrontendSupported(REAL), true);
@@ -361,17 +416,25 @@ test("builder: the real app's page, 1101 files, its one menu call rewritten, in 
   assert.equal(stamp.menu, "rewritten");
   assert.equal(stamp.t3Version, bundledClientInfo(REAL).t3Version);
   const dir = join(home, "frontend");
-  assert.equal(listAll(dir).length, 1101 + 1, "T3's files and the stamp");
+  const archive = openAsar(bundledClientInfo(REAL).asar);
+  t.after(() => archive.close());
+  const files = archive.list(CLIENT).map(({ path }) => path.slice(CLIENT.length + 1));
+  assert.deepEqual(listAll(dir), [...files, "t3plus-frontend.json"].sort());
+  assert.deepEqual(Object.keys(stamp.botBindings).sort(), [...BOT_ROLES].sort());
+  for (const { file } of Object.values(stamp.botBindings)) assert.ok(files.includes("assets/" + file));
   const html = readFileSync(join(dir, "index.html"), "utf8");
   assert.match(html, /^<!doctype html>\s*<html[^>]*>\s*<head><script id="t3plus-boot">/i);
   let own = 0;
   let theirs = 0;
+  let pickers = 0;
   for (const f of listAll(dir).filter((f) => /\.m?js$/.test(f))) {
     const text = readFileSync(join(dir, f), "utf8");
     own += text.split(OWN).length - 1;
     theirs += text.split(CALL).length - 1;
+    pickers += text.split("window.__t3plusBotPalette=").length - 1;
   }
   assert.deepEqual([own, theirs], [1, 0]);
+  assert.equal(pickers, 1);
   const again = performance.now();
   assert.equal(buildFrontend({ bundle: REAL, home, service: SERVICE, bootTemplate: TEMPLATE, hooks: HOOKS }).swapped, false);
   t.diagnostic(`the same build again: ${(performance.now() - again).toFixed(1)} ms`);
