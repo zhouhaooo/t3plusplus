@@ -43,7 +43,7 @@ export function findSettingsPage(doc) {
  * the Appearance button's classes, so hover, focus and the active state come
  * from T3's own stylesheet (data-active="true").
  */
-export function createSettingsNavItem(doc, onOpen) {
+export function createSettingsNavItem(doc, onOpen, t = (key) => key) {
   const li = doc.createElement("li");
   li.setAttribute(T3PLUS.ownedAttr, "");
   li.setAttribute("data-slot", "sidebar-menu-item");
@@ -86,8 +86,8 @@ export function createSettingsNavItem(doc, onOpen) {
     /** A dot on the entry while a newer t3+ release is out (updateNotice.js). */
     setUpdate(on) {
       button.toggleAttribute("data-t3plus-update", Boolean(on));
-      if (on) button.setAttribute("title", "t3+ update available");
-      else button.removeAttribute("title");
+      if (on && button.title !== t("t3+ update available")) button.title = t("t3+ update available");
+      if (!on) button.removeAttribute("title");
     },
     setActive(on) {
       const value = on ? "true" : "false";

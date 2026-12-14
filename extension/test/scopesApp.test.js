@@ -298,3 +298,30 @@ test("Settings' previews show the scope edited: Work's own Status colors and Loo
   t.app.stop();
   t.profiles.stop();
 });
+
+test("the language is global, prompt overrides are scoped and never translated as labels", async () => {
+  const p = await setup();
+  await p.app.actions.setSidebarFeature("superAgentPrompt", "Save");
+  p.app.actions.setEditScope({ profile: "work", device: "env1" });
+  const editor = p.panel.querySelector(".t3plus-prompt");
+  const trigger = p.panel.querySelector('[aria-controls="' + editor.id + '"]');
+  const input = editor.querySelector("textarea");
+  trigger.click();
+  await p.app.actions.setLanguage("zh");
+  assert.equal(p.base().general.language, "zh");
+  assert.deepEqual(p.scopes(), {});
+  assert.equal(p.pick("配置").textContent, "Work");
+  assert.equal(input.value, "Save");
+  editor.querySelector("button").click();
+  editor.querySelector("button:last-child").click();
+  await settle();
+  assert.deepEqual(p.scopes(), { "work|env1": { "sidebar.superAgentPrompt": "" } });
+  assert.equal(p.base().sidebar.superAgentPrompt, "Save");
+  trigger.click();
+  input.value = "Not saved";
+  p.app.actions.setEditScope({ profile: "*", device: "*" });
+  assert.equal(editor.hidden, true);
+  trigger.click();
+  assert.equal(input.value, "Save");
+  assert.match(p.row("Super Agent 预设提示词").textContent, /Test Mac 上的Work/);
+});

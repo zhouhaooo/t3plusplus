@@ -7,6 +7,8 @@ import { applyAvatarVars, botPaintColor, PROJECT_COLOR, resolveBotPresentation, 
 import { APPEARANCE_ROUTE, BOT_COLORS, BOT_SHAPES, BOT_STYLES, DEFAULT_BOT_MARKER, IMAGE_LIMITS, PICKABLE_BOT_COLORS, SAME_AS_BOT, T3_SELECTORS, T3PLUS } from "./config.js";
 import { createBuilder, setAttr, setHidden, setText, uniqueId as id } from "./dom.js";
 import { createBadgeSample, createGlowSwatches, createStatusColorsSample, createSubagentSample, drawStyleFace, glowColorCss, glowSwatch, styleFace } from "./settingsPreviews.js";
+import { createSettingsText } from "./settingsText.js";
+import { createPromptEditor } from "./promptEditor.js";
 import { ALL, isBaseScope } from "./settingsScopes.js";
 
 // lucide icons (T3's set) for the scope bar.
@@ -73,13 +75,15 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // The desktop build keeps everything in T3's own storage on this computer, not a browser's.
   const where = desktop ? "on this computer" : "in this browser";
   const h = createBuilder(doc);
+  const text = createSettingsText(doc);
+  const { ui, t } = text;
   // A setting's row. `paths`: the settings it shows ("group.name"): in a profile's or a
   // machine's scope it says when that scope sets them itself (and offers to follow the
   // wider one again); `shared`: it is the same everywhere.
   const settingRows = []; // { el, paths, shared, title, note, reset, useAll }
   const row = ({ title, description, control, extra, paths = null, shared = false }) => {
     const titleId = id("row-title");
-    const titleEl = h("h3", { class: "t3plus-row-title", id: titleId, text: title });
+    const titleEl = ui("h3", { class: "t3plus-row-title", id: titleId, text: title });
     const noteText = paths || shared ? h("span", { class: "t3plus-row-scope-text" }) : null;
     // For All profiles: the profiles and machines that keep their own value (so a change
     // here does not show in them), and a way to make this one apply everywhere.
@@ -96,7 +100,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       h("div", { class: "t3plus-row-main" }, [
         h("div", { class: "t3plus-row-text" }, [
           h("div", { class: "t3plus-row-head" }, [titleEl, reset]),
-          description ? h("p", { class: "t3plus-row-desc", text: description }) : null,
+          description ? ui("p", { class: "t3plus-row-desc", text: description }) : null,
           note,
         ]),
         control ? h("div", { class: "t3plus-row-control" }, control) : null,
@@ -107,21 +111,21 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     return el;
   };
   const switchButton = (label, onToggle) => {
-    const el = h("button", { type: "button", role: "switch", class: "t3plus-switch", "aria-label": label }, [
+    const el = ui("button", { type: "button", role: "switch", class: "t3plus-switch", "aria-label": label }, [
       h("span", { class: "t3plus-switch-thumb", "aria-hidden": "true" }),
     ]);
     el.addEventListener("click", () => onToggle(el.getAttribute("aria-checked") !== "true"));
     return el;
   };
   const button = (text, onClick, extraClass = "") => {
-    const el = h("button", { type: "button", class: `t3plus-button ${extraClass}`.trim(), text });
+    const el = ui("button", { type: "button", class: `t3plus-button ${extraClass}`.trim(), text });
     el.addEventListener("click", onClick);
     return el;
   };
   const slider = (label, onPreview, onCommit, { min = 0, max = 100, step = 5, format = (v) => `${v}%` } = {}) => {
     const inputId = id("slider");
     const output = h("output", { class: "t3plus-output", for: inputId });
-    const input = h("input", { type: "range", min: String(min), max: String(max), step: String(step), id: inputId, class: "t3plus-slider", "aria-label": label });
+    const input = ui("input", { type: "range", min: String(min), max: String(max), step: String(step), id: inputId, class: "t3plus-slider", "aria-label": label });
     const paint = () => {
       setText(output, format(Number(input.value)));
       input.style.setProperty("--t3plus-slider-progress", `${((Number(input.value) - min) / (max - min)) * 100}%`);
@@ -146,12 +150,12 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const segmented = (label, choices, onPick, icon = () => null) => {
     const name = id("choice");
     const inputs = {};
-    const group = h("div", { class: "t3plus-segmented", role: "radiogroup", "aria-label": label },
+    const group = ui("div", { class: "t3plus-segmented", role: "radiogroup", "aria-label": label },
       choices.map(([value, text]) => {
         const input = h("input", { type: "radio", name, value, class: "t3plus-sr-only" });
         input.addEventListener("change", () => input.checked && onPick(value));
         inputs[value] = input;
-        return h("label", { class: "t3plus-segment" }, [input, icon(value), h("span", { text })]);
+        return ui("label", { class: "t3plus-segment" }, [input, icon(value), ui("span", { text })]);
       }));
     return { group, inputs };
   };
@@ -182,16 +186,16 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // A row of colors: the theme's or T3's own (first), the nine presets, or your own (the
   // last button: a color picker; dragging previews, letting go saves).
   const colorRow = ({ title, description, aria, field, ownName, ownTitle, start, paths, onPick, onPreview }) => {
-    const swatches = h("div", { class: "t3plus-pp-swatches", role: "radiogroup", "aria-label": aria, "data-field": field },
+    const swatches = ui("div", { class: "t3plus-pp-swatches", role: "radiogroup", "aria-label": aria, "data-field": field },
       Object.entries(PROFILE_COLORS).map(([value, hex]) => {
         const name = value === "default" ? ownName : value[0].toUpperCase() + value.slice(1);
-        const b = h("button", { type: "button", class: "t3plus-pp-swatch", role: "radio", "data-value": value, "aria-label": name, title: value === "default" ? ownTitle : name });
+        const b = ui("button", { type: "button", class: "t3plus-pp-swatch", role: "radio", "data-value": value, "aria-label": name, title: value === "default" ? ownTitle : name });
         if (hex) b.style.setProperty("--t3plus-profile-color", hex);
         b.addEventListener("click", () => onPick(hex ?? "theme"));
         return b;
       }));
     rovingRow(swatches);
-    const custom = h("input", { type: "color", class: "t3plus-pp-custom", "aria-label": `Custom ${aria.toLowerCase()}`, title: "Your own color" });
+    const custom = ui("input", { type: "color", class: "t3plus-pp-custom", "aria-label": `Custom ${aria.toLowerCase()}`, title: "Your own color" });
     custom.addEventListener("input", () => onPreview(custom.value.toLowerCase()));
     custom.addEventListener("change", () => onPick(custom.value.toLowerCase()));
     const el = row({ title, description, paths, control: h("div", { class: "t3plus-pp-row-picks" }, [swatches, custom]) });
@@ -282,7 +286,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     chevron.innerHTML = ICONS.chevron;
     const trigger = h("button", { type: "button", class: "t3plus-scope-pick", "aria-haspopup": "listbox", "aria-expanded": "false" }, [icon, text, chevron]);
     const menuId = id("picker");
-    const menu = h("div", { class: "t3plus-scope-menu", id: menuId, role: "listbox", "aria-label": label, tabindex: "-1", hidden: "" });
+    const menu = ui("div", { class: "t3plus-scope-menu", id: menuId, role: "listbox", "aria-label": label, tabindex: "-1", hidden: "" });
     const wrap = h("span", { class: "t3plus-scope-field" }, [trigger, menu]);
     // [{ value, label, icon, hint }]: icon is markup, or a function that draws it when it is
     // first shown (a face: a closed list of 48 drew them all on every first visit).
@@ -419,7 +423,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
           icon.innerHTML = shown;
         }
         setText(text, picked.label);
-        setAttr(trigger, "aria-label", `${label}: ${picked.label}`);
+        setAttr(trigger, "aria-label", `${t(label)}: ${picked.label}`);
         // One option only (profiles off, one machine): shown, not offered.
         const alone = options.length < 2;
         if (trigger.disabled !== alone) trigger.disabled = alone;
@@ -434,54 +438,63 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   };
   let scope = null; // the last scope state from the app
   const pickScope = (patch) => actions.setEditScope?.({ ...(scope?.edit ?? { profile: ALL, device: ALL }), ...patch });
+  const language = ui("select", { class: "t3plus-language", "aria-label": "Settings language" }, [
+    ui("option", { value: "auto", text: "Follow T3" }),
+    h("option", { value: "en", lang: "en", text: "English" }),
+    h("option", { value: "zh", lang: "zh", text: "简体中文" }),
+    h("option", { value: "ja", lang: "ja", text: "日本語" }),
+  ]);
+  language.addEventListener("change", () => actions.setLanguage(language.value));
   const profilePick = picker("Profile", (value) => pickScope({ profile: value }));
   const devicePick = picker("Device", (value) => pickScope({ device: value }));
   const scopeOwn = h("span", { class: "t3plus-scope-own" });
   const scopeClear = button("Clear", () => actions.clearScope?.(), "t3plus-button-ghost t3plus-scope-clear");
-  const scopeBar = h("div", { class: "t3plus-scope", role: "group", "aria-label": "Which settings you change" }, [
-    h("span", { class: "t3plus-scope-words", text: "Applying t3+ for" }),
+  const scopeBar = ui("div", { class: "t3plus-scope", role: "group", "aria-label": "Which settings you change" }, [
+    ui("span", { class: "t3plus-scope-words", text: "Applying t3+ for" }),
     profilePick.el,
-    h("span", { class: "t3plus-scope-words", text: "on" }),
+    ui("span", { class: "t3plus-scope-words", text: "on" }),
     devicePick.el,
     h("span", { class: "t3plus-scope-summary" }, [scopeOwn, scopeClear]),
   ]);
   const dotIcon = (hex) => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="${hex ?? "currentColor"}"/></svg>`;
   const listNames = (names) =>
-    names.length === 1 ? names[0] : names.length <= 3 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+    names.length <= 3
+      ? t("{first} and {last}", { first: names.slice(0, -1).join(t(", ")), last: names.at(-1) })
+      : t("{first} and {count} more", { first: names.slice(0, 2).join(t(", ")), count: names.length - 2 });
   /** The scope bar and every setting's row: what the scope edited sets itself, and where else a value differs. */
   function paintScope(next) {
     scope = next;
     const base = isBaseScope(next.edit);
     profilePick.set(
       [
-        { value: ALL, label: "All profiles", icon: ICONS.layers },
-        ...next.profiles.map((p) => ({ value: p.id, label: p.name, icon: p.icon ? profileIconSvg(p.icon, 14) : dotIcon(p.color), hint: p.id === next.live.profile ? "Open" : "" })),
+        { value: ALL, label: t("All profiles"), icon: ICONS.layers },
+        ...next.profiles.map((p) => ({ value: p.id, label: p.name, icon: p.icon ? profileIconSvg(p.icon, 14) : dotIcon(p.color), hint: p.id === next.live.profile ? t("Open") : "" })),
       ],
       next.edit.profile,
     );
     devicePick.set(
       [
-        { value: ALL, label: "All devices", icon: ICONS.devices },
-        ...next.devices.map((d) => ({ value: d.id, label: d.label, icon: machineIcon(d.kind), hint: d.id === next.live.device ? "Open" : "" })),
+        { value: ALL, label: t("All devices"), icon: ICONS.devices },
+        ...next.devices.map((d) => ({ value: d.id, label: d.label, icon: machineIcon(d.kind), hint: d.id === next.live.device ? t("Open") : "" })),
       ],
       next.edit.device,
     );
     const own = Object.keys(next.own).length;
-    setText(scopeOwn, base ? "" : own ? `${own} setting${own === 1 ? "" : "s"} of its own` : "No settings of its own yet.");
+    setText(scopeOwn, base ? "" : own ? t(own === 1 ? "1 setting of its own" : "{count} settings of its own", { count: own }) : t("No settings of its own yet."));
     setHidden(scopeClear, base || own === 0);
-    setAttr(scopeClear, "aria-label", `Clear ${next.name}'s own settings`);
+    setAttr(scopeClear, "aria-label", t("Clear {name}'s own settings", { name: next.name }));
     for (const r of settingRows) {
       let note = "";
       let mine = false;
       let others = false;
-      if (r.shared) note = base ? "" : "Same for all profiles and devices.";
+      if (r.shared) note = base ? "" : t("Same for all profiles and devices.");
       else if (base) {
         const names = [...new Set(r.paths.flatMap((path) => next.elsewhere[path] ?? []))];
         others = names.length > 0;
-        if (others) note = names.length === 1 ? `${names[0]} has its own value.` : `${listNames(names)} have their own values.`;
+        if (others) note = names.length === 1 ? t("{name} has its own value.", { name: names[0] }) : t("{name} have their own values.", { name: listNames(names) });
       } else if (r.paths.some((path) => Object.hasOwn(next.own, path))) {
         mine = true;
-        note = `Set for ${next.name}.`;
+        note = t("Set for {name}.", { name: next.name });
       }
       r.el.toggleAttribute("data-scope-own", mine);
       if (r.note) {
@@ -492,18 +505,18 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
         setHidden(r.useAll, !others);
         // Its words first (voice control says them), and none that depend on the title's
         // number ("Use this subagents").
-        setAttr(r.useAll, "aria-label", `Use for all: ${r.title}, for every profile and device`);
+        setAttr(r.useAll, "aria-label", t("Use for all: {title}, for every profile and device", { title: t(r.title) }));
       }
       if (r.reset) {
         setHidden(r.reset, !mine);
-        const label = `Clear ${next.name}'s own ${r.title.toLowerCase()}`;
+        const label = t("Clear {name}'s own {title}", { name: next.name, title: t(r.title).toLowerCase() });
         if (r.reset.getAttribute("aria-label") !== label) {
           r.reset.setAttribute("aria-label", label);
           r.reset.title = label;
         }
       }
     }
-    setText(resetDesc, base ? RESET_TEXT : `Clear ${next.name}'s own background and glass.`);
+    setText(resetDesc, base ? t(RESET_TEXT) : t("Clear {name}'s own background and glass.", { name: next.name }));
   }
   const exportButton = button("Export…", () => actions.exportSettings());
   const importFile = h("input", { type: "file", accept: "application/json,.json", class: "t3plus-sr-only", tabindex: "-1", "aria-hidden": "true" });
@@ -524,14 +537,14 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       h("div", { class: "t3plus-preview-row-top" }, [
         h("span", { class: "t3plus-preview-fav", style: `--fav:${favColor}`, text: fav }),
         h("span", { class: "t3plus-preview-project", text: project }),
-        h("span", { class: "t3plus-preview-time", text: time }),
+        ui("span", { class: "t3plus-preview-time", text: time }),
       ]),
-      h("div", { class: "t3plus-preview-row-title", text: title }),
+      ui("div", { class: "t3plus-preview-row-title", text: title }),
     ]);
   const previewBots = h("div", { class: "t3plus-preview-bots" });
   const preview = h("div", { class: "t3plus-preview", "aria-hidden": "true" }, [
     h("div", { class: "t3plus-preview-sidebar" }, [
-      h("div", { class: "t3plus-preview-search", text: "Search" }),
+      ui("div", { class: "t3plus-preview-search", text: "Search" }),
       previewBots,
       previewRow("AA", "#0e9f6e", "acme-api", "Fix login redirect", "5h"),
       previewRow("N", "#16a34a", "notes", "Weekly notes and reading list", "58m"),
@@ -540,14 +553,14 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       h("div", { class: "t3plus-preview-header" }, [
         h("span", { class: "t3plus-preview-crumb", text: "acme-api" }),
         h("span", { class: "t3plus-preview-sep", text: "/" }),
-        h("span", { text: "Fix login redirect" }),
+        ui("span", { text: "Fix login redirect" }),
       ]),
       h("div", { class: "t3plus-preview-thread" }, [
-        h("div", { class: "t3plus-preview-user", text: "Can you make the login redirect keep the original page?" }),
-        h("p", { class: "t3plus-preview-assistant", text: "Done. The original path now rides along in the state parameter and is restored after sign-in. All 48 auth tests pass." }),
+        ui("div", { class: "t3plus-preview-user", text: "Can you make the login redirect keep the original page?" }),
+        ui("p", { class: "t3plus-preview-assistant", text: "Done. The original path now rides along in the state parameter and is restored after sign-in. All 48 auth tests pass." }),
       ]),
       h("div", { class: "t3plus-preview-card" }, [
-        h("span", { class: "t3plus-preview-placeholder", text: "Ask anything..." }),
+        ui("span", { class: "t3plus-preview-placeholder", text: "Ask anything..." }),
         h("span", { class: "t3plus-preview-toolbar" }, [
           h("span", { class: "t3plus-preview-chip" }),
           h("span", { class: "t3plus-preview-model", text: "Opus 5.5" }),
@@ -571,7 +584,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     // left the preview on the old shapes, and preview bots ignored their project.
     // Status badges too, the tile on each face. Not Status colors: the preview is T3's
     // list, where bots wear their own colors (they paint the Status view only).
-    const signature = JSON.stringify([sidebar.statusBadges, list.map((b) => [b.key, b.titleLabel, b.preview, b.prefs, b.projectColor ?? null, b.view?.shape ?? null])]);
+    const signature = JSON.stringify([text.language, sidebar.statusBadges, list.map((b) => [b.key, b.titleLabel, b.preview, b.prefs, b.projectColor ?? null, b.view?.shape ?? null])]);
     if (signature === previewBotsSignature) return;
     previewBotsSignature = signature;
     previewBots.replaceChildren(
@@ -586,10 +599,10 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
           avatar,
           h("div", { class: "t3plus-preview-bot-text" }, [
             h("div", { class: "t3plus-preview-bot-top" }, [
-              h("span", { class: "t3plus-preview-bot-name", text: view.label }),
-              h("span", { class: "t3plus-preview-time", text: index === 0 ? "Working" : "2h" }),
+              h("span", { class: "t3plus-preview-bot-name", text: bots.length ? view.label : t(view.label) }),
+              h("span", { class: "t3plus-preview-time", text: t(index === 0 ? "Working" : "2h") }),
             ]),
-            h("div", { class: "t3plus-preview-bot-message", text: bot.preview || "No messages yet" }),
+            h("div", { class: "t3plus-preview-bot-message", text: bots.length ? bot.preview || t("No messages yet") : t(bot.preview) }),
           ]),
         ]);
       }),
@@ -633,6 +646,12 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // ---------- Features ----------
   const botsToggle = switchButton("Bot rows", (on) => actions.setSidebarFeature("bots", on));
   const superAgentToggle = switchButton("Super Agent", (on) => actions.setSidebarFeature("superAgent", on));
+  const prompt = createPromptEditor(text, (value) => actions.setSidebarFeature("superAgentPrompt", value));
+  const promptRow = row({
+    title: "Super Agent prompt", description: "Built-in prompt",
+    control: prompt.trigger, extra: prompt.editor, paths: ["sidebar.superAgentPrompt"],
+  });
+  const promptDescription = promptRow.querySelector(".t3plus-row-desc");
   const botsDefaultToggle = switchButton("Every thread is a bot", (on) => actions.setSidebarFeature("botsDefault", on));
   const profilesToggle = switchButton("Profiles", (on) => actions.setSidebarFeature("profiles", on));
   // Each style with a face of its own, drawn on the first update (the panel is made at start,
@@ -648,7 +667,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const homeToggle = switchButton("Usage widgets", (on) => actions.setHomeWidgets(on));
   const statusColorsToggle = switchButton("Status colors", (on) => actions.setSidebarFeature("statusColors", on));
   const statusBadgesToggle = switchButton("Status badges", (on) => actions.setSidebarFeature("statusBadges", on));
-  const statusColorsSample = createStatusColorsSample(h);
+  const statusColorsSample = createStatusColorsSample(ui);
   const badgeSample = createBadgeSample(h);
   const subagentSample = createSubagentSample(h);
   // Subagents' faces: their bot's shape and color unless picked here.
@@ -659,8 +678,9 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const healthText = h("p", { class: "t3plus-row-desc t3plus-health", role: "status", "aria-live": "polite" });
   const featuresCard = h("div", { class: "t3plus-card" }, [
     row({ title: "Status", extra: healthText }),
-    row({ title: "Bot rows", description: "Bots get a face and show their latest message.", control: botsToggle, paths: ["sidebar.bots"] }),
-    row({ title: "Super Agent", description: "新建 Bot 时预置调度提示词，随第一条消息发送。已有 Bot 不受影响。", control: superAgentToggle, paths: ["sidebar.superAgent"] }),
+    row({ title: "Bot rows", description: "Show an avatar and the last line of each bot’s reply.", control: botsToggle, paths: ["sidebar.bots"] }),
+    row({ title: "Super Agent", description: "Add the prompt to the first draft of new bots. Existing bots stay unchanged.", control: superAgentToggle, paths: ["sidebar.superAgent"] }),
+    promptRow,
     row({ title: "Every thread is a bot", description: `When off, new Bots, manually selected threads and titles marked ${DEFAULT_BOT_MARKER} are bots.`, control: botsDefaultToggle, paths: ["sidebar.botsDefault"] }),
     row({ title: "Profiles", description: "Switch with a dot, a two-finger swipe, or Ctrl+Shift+1–9. Right-click a dot to rename it.", control: profilesToggle, shared: true }),
     row({ title: "Bot style", description: "How bots look until you pick a shape.", control: botStyleGroup, paths: ["sidebar.botStyle"] }),
@@ -679,7 +699,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // Every version's notes (newest first, the installed one marked), opened in place
   // under a disclosure button. Built on the first open, then kept: the panel is made at
   // start, and Settings may never be opened.
-  const changelogToggle = h("button", { type: "button", class: "t3plus-changelog-toggle", id: id("changelog-toggle"), "aria-expanded": "false", text: "Changelog" });
+  const changelogToggle = ui("button", { type: "button", class: "t3plus-changelog-toggle", id: id("changelog-toggle"), "aria-expanded": "false", text: "Changelog" });
   const changelogNotes = h("div", { class: "t3plus-card t3plus-changelog-notes", id: id("changelog"), role: "region", "aria-labelledby": changelogToggle.id, hidden: "" });
   changelogToggle.setAttribute("aria-controls", changelogNotes.id);
   // At the end of the notes too, so a long read can be folded without scrolling back
@@ -689,7 +709,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     changelogToggle.focus();
   }, "t3plus-button-ghost t3plus-changelog-hide");
   function showChangelog(open) {
-    if (open && !changelogNotes.firstChild) changelogNotes.append(renderNotes(doc, { version }), changelogHide);
+    if (open && !changelogNotes.firstChild) changelogNotes.append(renderNotes(doc, { version, t }), changelogHide);
     setAttr(changelogToggle, "aria-expanded", String(open));
     setHidden(changelogNotes, !open);
   }
@@ -697,7 +717,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const changelog = h("div", { class: "t3plus-changelog" }, [changelogToggle, changelogNotes]);
 
   const advanced = h("details", { class: "t3plus-advanced" }, [
-    h("summary", { class: "t3plus-advanced-summary", text: "Advanced" }),
+    ui("summary", { class: "t3plus-advanced-summary", text: "Advanced" }),
     h("div", { class: "t3plus-card" }, [
       ditherSizeRow,
       row({ title: "Glass", description: "A see-through composer card.", control: glassToggle, paths: ["glass.enabled"] }),
@@ -708,7 +728,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
 
   // For making screenshots and recordings of t3+; closed by default, like Advanced.
   const developer = h("details", { class: "t3plus-advanced t3plus-developer" }, [
-    h("summary", { class: "t3plus-advanced-summary", text: "Developer" }),
+    ui("summary", { class: "t3plus-advanced-summary", text: "Developer" }),
     h("div", { class: "t3plus-card" }, [
       row({ title: "Screenshot mode", description: "Swaps names and messages for stand-ins. Terminals, diffs and files stay real.", control: demoToggle, shared: true }),
     ]),
@@ -719,12 +739,12 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // with a search), and on the right the one picked, big, with its shapes in their sets
   // (Classic, Sports, Space, Fruit) and its colors. The card keeps its height however
   // many bots there are.
-  const botsSearch = h("input", { type: "search", class: "t3plus-bots-search", placeholder: "Search bots", "aria-label": "Search bots" });
-  const botsList = h("div", { class: "t3plus-bots", role: "listbox", "aria-label": "Bots" });
-  const botsNone = h("p", { class: "t3plus-bots-none", text: "No bot matches." });
+  const botsSearch = ui("input", { type: "search", class: "t3plus-bots-search", placeholder: "Search bots", "aria-label": "Search bots" });
+  const botsList = ui("div", { class: "t3plus-bots", role: "listbox", "aria-label": "Bots" });
+  const botsNone = ui("p", { class: "t3plus-bots-none", text: "No bot matches." });
   // Not a live region: the picked bot is announced as its option is, and a working bot's
   // streaming message would be read out again and again.
-  const botSlot = h("div", { class: "t3plus-bot-slot", id: id("bot-editor"), role: "region", "aria-label": "Bot picked" });
+  const botSlot = ui("div", { class: "t3plus-bot-slot", id: id("bot-editor"), role: "region", "aria-label": "Bot picked" });
   const botsEmpty = h("p", { class: "t3plus-row-desc t3plus-bots-empty" });
   const botStatus = h("p", { class: "t3plus-status", role: "status", "aria-live": "polite" });
   const botsBoth = h("div", { class: "t3plus-bots-both" }, [h("div", { class: "t3plus-bots-side" }, [botsSearch, botsList, botsNone]), botSlot]);
@@ -748,7 +768,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // The Subagents row's pickers: the bot's own first, in words of its own for each (two
   // "Same as bot" buttons side by side read the same), then each shape (its set as the
   // hint) or each color.
-  const cap = (w) => w[0].toUpperCase() + w.slice(1);
+  const shapeName = (w) => w === "orange" ? "Orange fruit" : w[0].toUpperCase() + w.slice(1);
   const attr = (text) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
   /** `draw()` the first time it is asked for, the same markup after that. */
   const once = (draw) => {
@@ -767,10 +787,16 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const SUBAGENT_COLOR_OPTIONS = Object.freeze([SAME_COLOR, ...PICKABLE_BOT_COLORS.map((name) => ({ value: name, label: BOT_COLORS[name].label, icon: dotIcon(BOT_COLORS[name].stops[1]) }))]);
   // One list per subagent color (the bot's own, or a pickable one), its faces drawn when
   // first shown: the picked one on the button, the rest once the list is opened.
+  let colorOptions = null;
   const shapeOptionsByColor = new Map();
   const subagentShapeOptions = (color) => {
     if (!shapeOptionsByColor.has(color)) {
-      shapeOptionsByColor.set(color, [SAME_SHAPE, ...SHAPE_SETS.flatMap(([set, shapes]) => shapes.map((shape) => ({ value: shape, label: cap(shape), icon: once(() => faceIcon(color, shape)), hint: set })))]);
+      shapeOptionsByColor.set(color, [
+        { ...SAME_SHAPE, label: t(SAME_SHAPE.label) },
+        ...SHAPE_SETS.flatMap(([set, shapes]) => shapes.map((shape) => ({
+          value: shape, label: t(shapeName(shape)), icon: once(() => faceIcon(color, shape)), hint: t(set),
+        }))),
+      ]);
     }
     return shapeOptionsByColor.get(color);
   };
@@ -779,18 +805,17 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   function createBotEditor() {
     let bot = null; // the bot shown
     const forget = button("Forget", () => actions.forgetBot(bot.key), "t3plus-button-ghost");
-    forget.title = "Forget this bot's shape and color";
 
     // A toolbar of swatches with one Tab stop (the pressed one, else the first): arrow
     // keys, Home and End move within it, Enter or Space picks. Each a stop, the editor's
     // 58 swatches were 58 Tab presses to get past.
     const swatchGroup = (label, entries, field, paint) => {
       const buttons = new Map();
-      const group = h("div", { class: "t3plus-swatches", role: "toolbar", "aria-label": label, "data-field": field },
+      const group = ui("div", { class: "t3plus-swatches", role: "toolbar", "aria-label": label, "data-field": field },
         entries.map(([value, text]) => {
           const mark = h("span", { class: "t3plus-swatch-mark", "aria-hidden": "true" });
           paint(mark, value);
-          const el = h("button", { type: "button", class: "t3plus-swatch", title: text, "aria-label": text, "data-value": value }, [mark]);
+          const el = ui("button", { type: "button", class: "t3plus-swatch", title: text, "aria-label": text, "data-value": value }, [mark]);
           el.addEventListener("click", () => actions.updateBot(bot.key, { [field]: value }));
           buttons.set(value, el);
           return el;
@@ -817,7 +842,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
         group,
         buttons,
         name(botName) {
-          setAttr(group, "aria-label", `${label} for ${botName}`);
+          setAttr(group, "aria-label", t("{label} for {name}", { label: t(label), name: botName }));
         },
         set(value) {
           if (value === pressed) return;
@@ -829,7 +854,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     };
     const shapeSets = SHAPE_SETS.map(([label, keys]) => ({
       label,
-      group: swatchGroup(`${label} shapes`, keys.map((k) => [k, cap(k)]), "shape", (mark, shape) => mark.style.setProperty("--t3plus-bot-clip", botClipPath(shape))),
+      group: swatchGroup(`${label} shapes`, keys.map((k) => [k, shapeName(k)]), "shape", (mark, shape) => mark.style.setProperty("--t3plus-bot-clip", botClipPath(shape))),
     }));
     // "Project" first: the bot follows its project's badge color.
     const colors = swatchGroup("Color", [[PROJECT_COLOR, "Project color"], ...PICKABLE_BOT_COLORS.map((k) => [k, BOT_COLORS[k].label])], "color", (mark, color) => {
@@ -837,8 +862,8 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     });
     // Status colors on (the switch above, in the scope edited): bots wear their status's
     // color, and the one picked here shows once it is off.
-    const colorNote = h("p", { class: "t3plus-row-desc", id: id("bot-color-note"), hidden: "", text: "Status colors is on: this color shows outside the Status view." });
-    const colorField = h("div", { class: "t3plus-bot-set", "data-set": "color" }, [h("span", { class: "t3plus-bot-set-label", text: "Color" }), colors.group, colorNote]);
+    const colorNote = ui("p", { class: "t3plus-row-desc", id: id("bot-color-note"), hidden: "", text: "Status colors is on: this color shows outside the Status view." });
+    const colorField = ui("div", { class: "t3plus-bot-set", "data-set": "color" }, [ui("span", { class: "t3plus-bot-set-label", text: "Color" }), colors.group, colorNote]);
     const face = h("span", { class: "t3plus-bot-swatch t3plus-bot-hero-face", "aria-hidden": "true" });
     const title = h("h4", { class: "t3plus-bot-hero-name" });
     // Its latest message: tells two bots with the same name apart.
@@ -847,7 +872,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
 
     const element = h("div", { class: "t3plus-bot-editor" }, [
       h("div", { class: "t3plus-bot-hero" }, [face, h("div", { class: "t3plus-bot-hero-text" }, [title, message, meta]), forget]),
-      ...shapeSets.map((s) => h("div", { class: "t3plus-bot-set", "data-set": s.label }, [h("span", { class: "t3plus-bot-set-label", text: s.label }), s.group.group])),
+      ...shapeSets.map((s) => ui("div", { class: "t3plus-bot-set", "data-set": s.label }, [ui("span", { class: "t3plus-bot-set-label", text: s.label }), s.group.group])),
       colorField,
     ]);
 
@@ -885,10 +910,11 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       element,
       update(next) {
         bot = next;
+        setAttr(forget, "title", t("Forget this bot's shape and color"));
         const { view } = next;
         setAttr(element, "data-bot-key", next.key);
         setText(title, view.label);
-        setText(message, next.preview || "No messages yet");
+        setText(message, next.preview || t("No messages yet"));
         message.classList.toggle("is-empty", !next.preview);
         setText(meta, next.meta ?? "");
         setHidden(meta, !next.meta);
@@ -1051,7 +1077,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   let demoNames = false;
   let profileAccents = {}; // each profile's glow color ("theme" or "#rrggbb"), from the app
   let glowOn = true; // the background is the glow (not off, not an image): the preview shows it
-  const ppChips = h("div", { class: "t3plus-pp-chips", role: "radiogroup", "aria-label": "Profile" });
+  const ppChips = ui("div", { class: "t3plus-pp-chips", role: "radiogroup", "aria-label": "Profile" });
   const ppSky = h("div", { class: "t3plus-pp-sky" });
   const ppName = h("span", { class: "t3plus-profiles-name t3plus-pp-name" });
   const ppDots = h("span", { class: "t3plus-pp-dots" });
@@ -1070,9 +1096,9 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     paintProfiles();
     actions.updateProfile?.(editing, patch);
   }
-  const ppIcons = h("div", { class: "t3plus-pp-icons", role: "radiogroup", "aria-label": "Icon" },
+  const ppIcons = ui("div", { class: "t3plus-pp-icons", role: "radiogroup", "aria-label": "Icon" },
     [null, ...Object.keys(PROFILE_ICONS)].map((key) => {
-      const b = h("button", { type: "button", class: "t3plus-pp-icon", role: "radio", "data-icon": key ?? "", "aria-label": key ? PROFILE_ICONS[key].label : "No icon", title: key ? PROFILE_ICONS[key].label : "No icon" });
+      const b = ui("button", { type: "button", class: "t3plus-pp-icon", role: "radio", "data-icon": key ?? "", "aria-label": key ? PROFILE_ICONS[key].label : "No icon", title: key ? PROFILE_ICONS[key].label : "No icon" });
       if (key) b.innerHTML = profileIconSvg(key, 15);
       b.addEventListener("click", () => setProfile({ icon: key }));
       return b;
@@ -1080,11 +1106,11 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   rovingRow(ppIcons);
   const ppRows = {};
   for (const [field, label, hint] of PROFILE_FIELDS) {
-    const swatches = h("div", { class: "t3plus-pp-swatches", role: "radiogroup", "aria-label": `${label} color`, "data-field": field },
+    const swatches = ui("div", { class: "t3plus-pp-swatches", role: "radiogroup", "aria-label": `${label} color`, "data-field": field },
       Object.entries(PROFILE_COLORS).map(([value, hex]) => {
         const name = value === "default" ? "Default" : value[0].toUpperCase() + value.slice(1);
         const title = value !== "default" ? name : field === "sky" ? "Default (T3's sky)" : name;
-        const b = h("button", { type: "button", class: "t3plus-pp-swatch", role: "radio", "data-value": value, "aria-label": name, title });
+        const b = ui("button", { type: "button", class: "t3plus-pp-swatch", role: "radio", "data-value": value, "aria-label": name, title });
         if (hex) b.style.setProperty("--t3plus-profile-color", hex);
         b.addEventListener("click", () => setProfile({ [field]: value }));
         return b;
@@ -1093,7 +1119,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     // A color of your own: the preview follows while you drag, and it is kept on letting go.
     // Only this card's preview shows a draft (painted here): the app has nothing to redraw
     // for it, and asking it to ran a whole page check on every step of the drag.
-    const custom = h("input", { type: "color", class: "t3plus-pp-custom", "aria-label": `Custom ${label.toLowerCase()} color`, title: "Your own color" });
+    const custom = ui("input", { type: "color", class: "t3plus-pp-custom", "aria-label": `Custom ${label.toLowerCase()} color`, title: "Your own color" });
     custom.addEventListener("input", () => {
       draft = { ...draft, [field]: custom.value.toLowerCase() };
       paintProfiles();
@@ -1111,7 +1137,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       setProfile({ [field]: value });
     });
     const rowEl = h("div", { class: "t3plus-pp-row", "data-field": field }, [
-      h("div", { class: "t3plus-pp-row-text" }, [h("span", { class: "t3plus-pp-row-title", text: label }), h("span", { class: "t3plus-pp-row-hint", text: hint })]),
+      ui("div", { class: "t3plus-pp-row-text" }, [ui("span", { class: "t3plus-pp-row-title", text: label }), ui("span", { class: "t3plus-pp-row-hint", text: hint })]),
       h("div", { class: "t3plus-pp-row-picks" }, [swatches, custom]),
     ]);
     ppRows[field] = { row: rowEl, swatches, custom };
@@ -1125,7 +1151,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
         ppChips,
         ppPreview,
         h("div", { class: "t3plus-pp-row", "data-field": "icon" }, [
-          h("div", { class: "t3plus-pp-row-text" }, [h("span", { class: "t3plus-pp-row-title", text: "Icon" }), h("span", { class: "t3plus-pp-row-hint", text: "Shown before its name." })]),
+          ui("div", { class: "t3plus-pp-row-text" }, [ui("span", { class: "t3plus-pp-row-title", text: "Icon" }), ui("span", { class: "t3plus-pp-row-hint", text: "Shown before its name." })]),
           ppIcons,
         ]),
         ...PROFILE_FIELDS.map(([field]) => ppRows[field].row),
@@ -1170,7 +1196,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   function chipFor(p, i) {
     const chip = h("button", { type: "button", class: "t3plus-pp-chip", role: "radio", "data-profile": p.id });
     if (p.icon) chip.insertAdjacentHTML("afterbegin", profileIconSvg(p.icon, 12));
-    chip.append(h("span", { text: demoNames ? `Profile ${i + 1}` : p.name }));
+    chip.append(h("span", { text: demoNames ? t("Profile {n}", { n: i + 1 }) : p.name }));
     const hex = profileHex(p.color);
     if (hex) chip.style.setProperty("--t3plus-profile-color", hex);
     chip.addEventListener("click", () => {
@@ -1202,7 +1228,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     // The preview: the name and dots, the sky, the glow. The name and dots are built again
     // only when what they show changes: every update rebuilt them (the icon parsed again).
     const dot = profileHex(value("color"));
-    const nameText = demoNames ? `Profile ${index + 1}` : p.name;
+    const nameText = demoNames ? t("Profile {n}", { n: index + 1 }) : p.name;
     const nameShown = `${p.icon ?? ""}|${nameText}`;
     if (nameShown !== ppNameShown) {
       ppNameShown = nameShown;
@@ -1246,7 +1272,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
       editing = next.active;
       actions.previewProfile?.();
     }
-    const signature = JSON.stringify([next.list.map((p) => [p.id, p.name, p.icon ?? null, p.color]), demo]);
+    const signature = JSON.stringify([text.language, next.list.map((p) => [p.id, p.name, p.icon ?? null, p.color]), demo]);
     if (signature !== profilesSignature) {
       profilesSignature = signature;
       demoNames = demo;
@@ -1263,20 +1289,20 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // a Copy button), its notes on GitHub, and a way to hide the card until the next one.
   const updateTitle = h("h3", { class: "t3plus-row-title", id: id("update-title") });
   const updateDesc = h("p", { class: "t3plus-row-desc" });
-  const updateNotes = h("a", { class: "t3plus-button t3plus-button-ghost", target: "_blank", rel: "noopener noreferrer", text: "Release notes" });
+  const updateNotes = ui("a", { class: "t3plus-button t3plus-button-ghost", target: "_blank", rel: "noopener noreferrer", text: "Release notes" });
   let updateShown = null; // the release the card is for
-  const updateHide = h("button", { type: "button", class: "t3plus-row-reset t3plus-update-hide", "aria-label": "Hide until the next release", title: "Hide until the next release" });
+  const updateHide = ui("button", { type: "button", class: "t3plus-row-reset t3plus-update-hide", "aria-label": "Hide until the next release", title: "Hide until the next release" });
   updateHide.innerHTML = ICONS.close;
   updateHide.addEventListener("click", () => updateShown && actions.dismissUpdate?.(updateShown));
-  const updateCopy = h("button", { type: "button", class: "t3plus-button t3plus-update-copy", text: "Copy" });
+  const updateCopy = ui("button", { type: "button", class: "t3plus-button t3plus-update-copy", text: "Copy" });
   let copiedTimer = null;
   updateCopy.addEventListener("click", () => {
     const win = doc.defaultView;
     Promise.resolve(win?.navigator?.clipboard?.writeText(UPDATE_COMMAND))
       .then(() => {
-        setText(updateCopy, "Copied");
+        setText(updateCopy, t("Copied"));
         win?.clearTimeout(copiedTimer);
-        copiedTimer = win?.setTimeout(() => setText(updateCopy, "Copy"), 1500);
+        copiedTimer = win?.setTimeout(() => setText(updateCopy, t("Copy")), 1500);
       })
       .catch(() => {});
   });
@@ -1293,8 +1319,8 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     updateShown = update?.latest ?? null;
     setHidden(updateCard, !update);
     if (!update) return;
-    setText(updateTitle, `t3+ ${update.latest} is out`);
-    setText(updateDesc, update.current ? `You have ${update.current}. Run this in Terminal to update.` : "Run this in Terminal to update.");
+    setText(updateTitle, t("t3+ {version} is out", { version: update.latest }));
+    setText(updateDesc, update.current ? t("You have {version}. Run this in Terminal to update.", { version: update.current }) : t("Run this in Terminal to update."));
     if (update.url) setAttr(updateNotes, "href", update.url);
     setHidden(updateNotes, !update.url);
   }
@@ -1302,12 +1328,13 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const titleId = id("title");
   const section = h("section", { id: T3PLUS.panelId, class: "t3plus-section", "aria-labelledby": titleId }, [
     h("div", { class: "t3plus-section-header" }, [
-      h("h2", { class: "t3plus-section-title", id: titleId }, ["t3+", h("span", { class: "t3plus-badge", text: desktop ? "Desktop" : "Extension" })]),
+      ui("h2", { class: "t3plus-section-title", id: titleId }, ["t3+", ui("span", { class: "t3plus-badge", text: desktop ? "Desktop" : "Extension" })]),
+      ui("label", { class: "t3plus-language-label" }, [ui("span", { text: "Language" }), language]),
     ]),
     updateCard,
     scopeBar,
     lookCard,
-    h("h3", { class: "t3plus-subsection-title", text: "Features" }),
+    ui("h3", { class: "t3plus-subsection-title", text: "Features" }),
     featuresCard,
     botsCard,
     profilesCard,
@@ -1318,6 +1345,14 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
 
   function update(state) {
     const { settings, image, imageUrl, message } = state;
+    const preference = settings.general?.language ?? "auto";
+    if (text.use(preference)) {
+      shapeOptionsByColor.clear();
+      colorOptions = null;
+      if (changelogNotes.firstChild) changelogNotes.replaceChildren(renderNotes(doc, { version, t }), changelogHide);
+    }
+    setAttr(section, "lang", text.language);
+    if (language.value !== preference) language.value = preference;
     updateUpdateCard(state.update ?? null);
     const g = settings.composerGradient;
     setAttr(backgroundToggle, "aria-checked", String(g.enabled));
@@ -1344,12 +1379,12 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     setAttr(sampleButton, "aria-pressed", String(!usingUpload));
     if (removeButton.disabled !== !image) removeButton.disabled = !image;
     // Screenshot mode: a file name can be personal ("passport-scan.png").
-    const fileName = settings.demo.enabled ? "your image" : image?.name;
+    const fileName = settings.demo.enabled ? t("your image") : image?.name;
     setText(imageCaption, usingUpload
-      ? `Using ${fileName} (${image.width}×${image.height}).`
+      ? t("Using {file} ({width}×{height}).", { file: fileName, width: image.width, height: image.height })
       : image
-        ? `Using the sample; ${fileName} is still saved.`
-        : "Using the sample image.");
+        ? t("Using the sample; {file} is still saved.", { file: fileName })
+        : t("Using the sample image."));
 
     intensity.set(g.intensity);
     const look = g.dither ? g.ditherStyle : "smooth";
@@ -1365,16 +1400,18 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     setAttr(preview, "data-backdrop", g.enabled ? g.mode : "off");
     updatePreviewBots(state.bots ?? [], settings.sidebar);
     setAttr(preview, "data-glass", String(settings.glass.enabled));
-    setText(status, settings.demo.enabled && image?.name && message ? message.split(image.name).join("your image") : message);
+    setText(status, settings.demo.enabled && image?.name && message ? t(message).split(image.name).join(t("your image")) : t(message));
 
     // Sidebar
     const problems = state.health ?? [];
-    setText(healthText, problems.length ? `Off until t3+ updates: ${problems.map((p) => p.feature).join("; ")}.` : "Everything works with this T3 version.");
+    setText(healthText, problems.length ? t("Off until t3+ updates: {features}.", { features: problems.map((p) => t(p.feature)).join(t("; ")) }) : t("Everything works with this T3 version."));
     // The parts not found, for a bug report: on hover, not in the words.
-    setAttr(healthText, "title", problems.length ? problems.map((p) => `${p.feature}: ${p.missing.join(", ")}`).join("\n") : null);
+    setAttr(healthText, "title", problems.length ? problems.map((p) => `${t(p.feature)}: ${p.missing.map((name) => t(name)).join(t(", "))}`).join("\n") : null);
     healthText.toggleAttribute("data-problem", problems.length > 0);
     setAttr(botsToggle, "aria-checked", String(settings.sidebar.bots));
     setAttr(superAgentToggle, "aria-checked", String(settings.sidebar.superAgent));
+    prompt.update(settings.sidebar.superAgentPrompt, state.scope?.edit);
+    setText(promptDescription, t(settings.sidebar.superAgentPrompt ? "Custom prompt" : "Built-in prompt"));
     setAttr(botsDefaultToggle, "aria-checked", String(settings.sidebar.botsDefault));
     setAttr(profilesToggle, "aria-checked", String(settings.sidebar.profiles));
     for (const [value, input] of Object.entries(botStyleInputs)) input.checked = settings.sidebar.botStyle === value;
@@ -1386,18 +1423,19 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     badgeSample.update(settings.sidebar.statusBadges);
     subagentSample.update({ shape: settings.sidebar.subagentShape, color: settings.sidebar.subagentColor });
     subagentShapePick.set(subagentShapeOptions(settings.sidebar.subagentColor), settings.sidebar.subagentShape);
-    subagentColorPick.set(SUBAGENT_COLOR_OPTIONS, settings.sidebar.subagentColor);
+    colorOptions ??= SUBAGENT_COLOR_OPTIONS.map((o) => ({ ...o, label: t(o.label) }));
+    subagentColorPick.set(colorOptions, settings.sidebar.subagentColor);
     setAttr(demoToggle, "aria-checked", String(settings.demo.enabled));
     // Bots
     const bots = state.bots ?? [];
     const marker = state.botMarker;
     setText(botsEmpty, bots.length
       ? ""
-      : `No bots yet. Start a thread's title with ${marker}.`);
+      : t("No bots yet. Start a thread's title with {marker}.", { marker }));
     setHidden(botsEmpty, bots.length > 0);
     botsWearStatus = settings.sidebar.statusColors;
     updateBots(bots);
-    setText(botStatus, state.botMessage);
+    setText(botStatus, t(state.botMessage));
   }
 
   return {
@@ -1411,6 +1449,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
      * preview's faces are drawn anew on the way back (the sprite clock let go of them).
      */
     leave: () => {
+      prompt.close();
       for (const pick of [profilePick, devicePick, subagentShapePick, subagentColorPick]) pick.close();
       previewBotsSignature = "";
       if (!botsSearch.value) return;

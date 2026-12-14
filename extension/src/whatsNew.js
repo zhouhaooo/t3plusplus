@@ -171,7 +171,7 @@ export function shouldShowWhatsNew(seen, version, entries = WHATS_NEW) {
 }
 
 /** The notes as headings and lists; the installed version is marked. */
-export function renderNotes(doc, { version, entries = WHATS_NEW, headingLevel = "h3" } = {}) {
+export function renderNotes(doc, { version, entries = WHATS_NEW, headingLevel = "h3", t = (key) => key } = {}) {
   const root = doc.createElement("div");
   root.className = "t3plus-notes";
   for (const entry of entries) {
@@ -179,20 +179,20 @@ export function renderNotes(doc, { version, entries = WHATS_NEW, headingLevel = 
     block.className = "t3plus-notes-version";
     const head = doc.createElement(headingLevel);
     head.className = "t3plus-notes-title";
-    head.textContent = entry.version === "Unreleased" ? "Next update" : entry.version;
+    head.textContent = entry.version === "Unreleased" ? t("Next update") : entry.version;
     const badge = entry.version === version ? "Installed" : entry.version === "Unreleased" ? "In this build" : null;
     if (badge) {
       const b = doc.createElement("span");
       b.className = "t3plus-notes-badge";
-      b.textContent = badge;
+      b.textContent = t(badge);
       head.append(" ", b);
     }
     const list = doc.createElement("ul");
     for (const [lead, text] of entry.notes) {
       const li = doc.createElement("li");
       const strong = doc.createElement("strong");
-      strong.textContent = `${lead}:`;
-      li.append(strong, ` ${text}`);
+      strong.textContent = `${t(lead)}:`;
+      li.append(strong, ` ${t(text)}`);
       list.append(li);
     }
     block.append(head, list);

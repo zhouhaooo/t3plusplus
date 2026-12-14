@@ -136,6 +136,10 @@ All data is read on your Mac, from T3's database, T3's local API and your Claude
 
 Everything is in Settings → t3+, with previews.
 
+**Language** follows T3 by default. Use the menu in the top right to choose English, 简体中文 or 日本語 for t3+ settings. Other languages fall back to English. Switching languages leaves your names, messages and prompts intact.
+
+**Super Agent** adds a prompt to the first draft of each new Bot. Choose **Edit prompt**, change the text and select **Save**. To go back to the built-in prompt, select **Restore default** and then **Save**. The prompt and the switch can each be set per profile or device. Existing threads and drafts stay unchanged. You decide when to send the first message.
+
 <img src="media/settings.png" alt="The t3+ section in T3 Code's settings: the Applying bar and the background preview" width="100%">
 
 - **Per profile and device:** the bar at the top picks what you're changing. Use for all makes a setting the same everywhere again.

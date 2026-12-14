@@ -18,7 +18,7 @@ import { createStampedStore, normalizeSettingValue, normalizeSettings, SETTING_P
 
 export const ALL = "*";
 /** Settings that are the same in every profile and on every machine. */
-export const UNSCOPED_PATHS = Object.freeze(["sidebar.profiles", "demo.enabled"]);
+export const UNSCOPED_PATHS = Object.freeze(["general.language", "sidebar.profiles", "demo.enabled"]);
 /** Settings a profile or a machine can have its own value for. */
 export const SCOPED_PATHS = Object.freeze(SETTING_PATHS.filter((path) => !UNSCOPED_PATHS.includes(path)));
 const SCOPED = new Set(SCOPED_PATHS);

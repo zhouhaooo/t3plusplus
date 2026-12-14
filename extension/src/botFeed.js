@@ -63,11 +63,11 @@ export const threadIdFromKey = (key) => {
 };
 
 /** Old feeds may hold a prompt. Never show that or another machine's reply. */
-export function botPreviewText(feed, key) {
+export function botPreviewText(feed, key, empty = "暂无回复") {
   if (feed?.environmentId && !key.startsWith(feed.environmentId + ":")) return "";
   const entry = feed?.entries.get(threadIdFromKey(key));
   if (!entry) return "";
-  return entry.role === "user" || !entry.text ? "暂无回复" : entry.text;
+  return entry.role === "user" || !entry.text ? empty : entry.text;
 }
 
 /** The last content line of the most recent assistant reply. */

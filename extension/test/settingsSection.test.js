@@ -102,7 +102,7 @@ test("settings saved by v0.14 load unchanged; options this build dropped are ign
   assert.equal(saved.composerGradient.ditherStyle, "grain");
   assert.equal(saved.composerGradient.accent, "#112233");
 
-  assert.deepEqual(Object.keys(saved.sidebar).sort(), ["botStyle", "bots", "botsDefault", "profiles", "statusBadges", "statusColors", "subagentColor", "subagentShape", "superAgent"], "saving keeps only the options that still exist");
+  assert.deepEqual(Object.keys(saved.sidebar).sort(), ["botStyle", "bots", "botsDefault", "profiles", "statusBadges", "statusColors", "subagentColor", "subagentShape", "superAgent", "superAgentPrompt"], "saving keeps only the options that still exist");
   assert.equal(saved.sidebar.superAgent, true);
   assert.equal(saved.sidebar.bots, true);
   app.stop();

@@ -396,11 +396,13 @@ export { STORAGE_KEYS } from "./storageKeys.js";
 
 export const GRADIENT_MODES = Object.freeze(["half-circle", "image"]);
 export const IMAGE_SOURCES = Object.freeze(["sample", "upload"]);
+export const SETTINGS_LANGUAGES = Object.freeze(["auto", "en", "zh", "ja"]);
 /** A subagent's shape or color that follows its bot's (settings sidebar.subagentShape/Color). */
 export const SAME_AS_BOT = "same";
 
 export const DEFAULT_SETTINGS = Object.freeze({
   version: 2,
+  general: Object.freeze({ language: "auto" }),
   /** The background behind the composer (kept under its v1 name so v1 choices carry over). */
   composerGradient: Object.freeze({
     enabled: true,
@@ -427,6 +429,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     /** Every thread is a bot unless turned off (Option-click); off: only the ones turned on. */
     botsDefault: true,
     superAgent: false,
+    /** An empty value follows the built-in prompt as it changes between releases. */
+    superAgentPrompt: "",
     /** BOT_STYLES name. */
     botStyle: "classic",
     /** Profile dots at the bottom of the sidebar (src/profiles.js). */

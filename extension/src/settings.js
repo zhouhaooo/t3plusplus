@@ -1,4 +1,4 @@
-import { BOT_SHAPES, BOT_STYLES, DEFAULT_SETTINGS, GRADIENT_MODES, IMAGE_SOURCES, PICKABLE_BOT_COLORS, SAME_AS_BOT, STORAGE_KEYS } from "./config.js";
+import { BOT_SHAPES, BOT_STYLES, DEFAULT_SETTINGS, GRADIENT_MODES, IMAGE_SOURCES, PICKABLE_BOT_COLORS, SAME_AS_BOT, SETTINGS_LANGUAGES, STORAGE_KEYS } from "./config.js";
 import { WRITE_STAMP } from "./storageKeys.js";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -19,6 +19,7 @@ const oneOf = (values) => (value) => (values.includes(value) ? value : undefined
 /** "theme" or a lowercase #rrggbb. */
 const asColor = (value) => (value === "theme" ? "theme" : typeof value === "string" && HEX_COLOR.test(value) ? value.toLowerCase() : undefined);
 const RULES = Object.freeze({
+  general: { language: oneOf(SETTINGS_LANGUAGES) },
   composerGradient: {
     enabled: asBool,
     mode: oneOf(GRADIENT_MODES),
@@ -34,6 +35,7 @@ const RULES = Object.freeze({
     bots: asBool,
     botsDefault: asBool,
     superAgent: asBool,
+    superAgentPrompt: (value) => typeof value === "string" ? (value.trim() ? value.replace(/\r\n?/g, "\n") : "") : undefined,
     botStyle: (value) => (typeof value === "string" && Object.hasOwn(BOT_STYLES, value) ? value : undefined),
     profiles: asBool,
     statusColors: asBool,

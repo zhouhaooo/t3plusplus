@@ -124,8 +124,8 @@ export function createNewBot({ win, doc, settingsFor, markBot, openThread, route
       error.textContent = "";
       let thread;
       try {
-        const { superAgent } = settingsFor(project.environmentId);
-        thread = await client.create(project, title, superAgent ? SUPER_AGENT_PROMPT : null);
+        const { superAgent, superAgentPrompt } = settingsFor(project.environmentId);
+        thread = await client.create(project, title, superAgent ? (superAgentPrompt || SUPER_AGENT_PROMPT) : null);
       } catch (reason) {
         error.textContent = reason.message || "创建失败，请重试。";
         name.disabled = control.disabled = cancel.disabled = false;

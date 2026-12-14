@@ -1,4 +1,5 @@
 import { createAppearancePanel, ensurePanelMounted, findAppearanceContainer } from "./appearancePanel.js";
+import { settingsLanguage, translate } from "./settingsText.js";
 import { SETTINGS_ROUTE, createSettingsNavItem, findSettingsNavAnchor, findSettingsPage } from "./settingsSection.js";
 import {
   classifyBots,
@@ -117,6 +118,7 @@ export function createT3Plus(deps) {
     botFeed: null,
     homeFeed: null,
   };
+  const t = (key, values) => translate(settingsLanguage(doc, state.base.general.language), key, values);
   let objectUrl = null;
   let objectUrlFor = null;
   let warnedOrphans = false;
@@ -188,7 +190,7 @@ export function createT3Plus(deps) {
         return { key, title: label, titleLabel: label, projectColor, prefs, view, preview, meta };
       }
       const view = resolveBotPresentation({ key, titleLabel, projectColor }, prefs);
-      return { key, title, titleLabel, projectColor, prefs, view, preview: botPreviewText(state.botFeed, key), meta: botMetaText(state.botFeed, key) };
+      return { key, title, titleLabel, projectColor, prefs, view, preview: botPreviewText(state.botFeed, key, ""), meta: botMetaText(state.botFeed, key) };
     });
   }
 
@@ -254,24 +256,24 @@ export function createT3Plus(deps) {
     for (const key of Object.keys(state.scopes.overrides)) add(parseScopeKey(key)?.device);
     const others = ids.filter((id) => id !== host?.id);
     return ids.map((id) => {
-      if (id === host?.id) return { id, label: demoOn() ? demo.label("machine", host.label || "This Mac") : host.label || "This Mac", kind: host.machine || "laptop", here: true };
+      if (id === host?.id) return { id, label: demoOn() ? demo.label("machine", host.label || t("This Mac")) : host.label || t("This Mac"), kind: host.machine || "laptop", here: true };
       const n = others.indexOf(id) + 1;
       // A machine T3 does not name to t3+: by its place (a server T3 connects to, mostly).
-      const label = host ? (others.length > 1 ? `Remote machine ${n}` : "Remote machine") : others.length > 1 ? `Machine ${n}` : "This machine";
+      const label = host ? t(others.length > 1 ? "Remote machine {n}" : "Remote machine", { n }) : t(others.length > 1 ? "Machine {n}" : "This machine", { n });
       return { id, label, kind: host ? "server" : "laptop", here: !host && id === device };
     });
   }
 
   /** "Work", "All profiles on Studio Mac": a scope as Settings names it. */
   function scopeName(scope, profiles = panelProfiles(), devices = deviceList()) {
-    const profile = scope.profile === ALL ? null : (profiles.find((p) => p.id === scope.profile)?.name ?? "A deleted profile");
-    const machine = scope.device === ALL ? null : (devices.find((d) => d.id === scope.device)?.label ?? "Another machine");
-    if (profile && machine) return `${profile} on ${machine}`;
-    return profile ?? (machine ? `All profiles on ${machine}` : "All profiles");
+    const profile = scope.profile === ALL ? null : (profiles.find((p) => p.id === scope.profile)?.name ?? t("A deleted profile"));
+    const machine = scope.device === ALL ? null : (devices.find((d) => d.id === scope.device)?.label ?? t("Another machine"));
+    const name = profile ?? t("All profiles");
+    return machine ? t("{name} on {machine}", { name, machine }) : name;
   }
   function panelProfiles() {
     if (!profilesOn()) return [];
-    return deps.profiles.state.list.map((p, i) => ({ id: p.id, name: demoOn() ? `Profile ${i + 1}` : p.name, color: profileHex(p.color), icon: p.icon ?? null }));
+    return deps.profiles.state.list.map((p, i) => ({ id: p.id, name: demoOn() ? t("Profile {n}", { n: i + 1 }) : p.name, color: profileHex(p.color), icon: p.icon ?? null }));
   }
 
   /**
@@ -291,7 +293,7 @@ export function createT3Plus(deps) {
       const applying = liveLayers.filter((key) => keys.includes(key));
       const deciding = applying.at(-1);
       const ordered = [...applying.reverse(), ...keys.filter((key) => !applying.includes(key))];
-      names[path] = ordered.map((key) => `${scopeName(parseScopeKey(key), profiles, devices)}${key === deciding ? " (open)" : ""}`);
+      names[path] = ordered.map((key) => `${scopeName(parseScopeKey(key), profiles, devices)}${key === deciding ? t(" (open)") : ""}`);
     }
     return names;
   }
@@ -353,6 +355,7 @@ export function createT3Plus(deps) {
   }
   /** What Settings shows changed: brought up to date now if it is on screen, else once it is put there. */
   function panelChanged() {
+    if (deps.updates?.pending) settingsNav.setUpdate(true);
     if (builtPanel?.element.isConnected) updatePanel();
     else panelStale = true;
   }
@@ -1418,7 +1421,7 @@ export function createT3Plus(deps) {
     settingsOpenHash = win.location.hash;
     checkDom();
     doc.querySelector(T3_SELECTORS.settingsPageScroll)?.scrollTo?.(0, 0);
-  });
+  }, t);
   let settingsOpenAt = null;
   // A T3 settings search result changes only the hash (#section) of the page under
   // t3+: that closes t3+ too, or the section it points to stayed hidden.
@@ -1740,11 +1743,13 @@ export function createT3Plus(deps) {
       .then(
         () => {
           if (message !== undefined) state.message = message;
+          return true;
         },
         // Said, not swallowed: this window shows the change, but a reload or another
         // window would not have it (screenshot mode off there, say).
         (error) => {
-          state.message = `Could not save that change${error instanceof Error && error.message ? `: ${error.message}` : "."}`;
+          state.message = error instanceof Error && error.message ? t("Could not save that change: {reason}", { reason: error.message }) : t("Could not save that change.");
+          return false;
         },
       )
       .finally(render);
@@ -1772,6 +1777,7 @@ export function createT3Plus(deps) {
   const actions = {
     // The update card: hidden until the next release.
     dismissUpdate: (latest) => deps.updates?.dismiss(latest),
+    setLanguage: (language) => persist((s) => ({ ...s, general: { ...s.general, language } })),
     setEnabled: (enabled) => persist(gradient({ enabled })),
     setMode: (mode) => persist(gradient({ mode })),
     previewAccent: (accent) => preview(gradient({ accent })),
@@ -1793,7 +1799,7 @@ export function createT3Plus(deps) {
     setGlass: (enabled) => persist(glass({ enabled })),
     previewGlassStrength: (strength) => preview(glass({ strength })),
     setGlassStrength: (strength) => persist(glass({ strength })),
-    setSidebarFeature: (name, on) => persist((s) => ({ ...s, sidebar: { ...s.sidebar, [name]: on } })),
+    setSidebarFeature: (name, value) => persist((s) => ({ ...s, sidebar: { ...s.sidebar, [name]: value } })),
     setHomeWidgets: (on) => persist((s) => ({ ...s, home: { ...s.home, widgets: on } })),
     setDemo: (on) => persist((s) => ({ ...s, demo: { ...s.demo, enabled: on } })),
     async chooseImage(file) {
@@ -1802,7 +1808,7 @@ export function createT3Plus(deps) {
       try {
         const record = deps.imageLimits ? await prepareImage(file, deps.imageLimits) : await prepareImage(file);
         state.image = await imageStore.save(record);
-        await persist(gradient({ imageSource: "upload" }), `Saved ${state.image.name} ${deps.desktop ? "on this computer" : "in this browser"}.`);
+        await persist(gradient({ imageSource: "upload" }), t(deps.desktop ? "Saved {file} on this computer." : "Saved {file} in this browser.", { file: state.image.name }));
       } catch (error) {
         state.message = error instanceof Error ? error.message : "Could not use that image.";
         render();
@@ -1849,8 +1855,10 @@ export function createT3Plus(deps) {
         const { keys, skipped } = await deps.backup.import(backup);
         // The stores follow storage changes, so every open T3 tab updates by itself.
         // Screenshot mode: a backup's file name can be personal ("acme-client-backup.json").
-        const left = shrunk === false || skipped.includes(STORAGE_KEYS.image) ? " The background image did not fit, so it was left out." : "";
-        state.message = `Restored ${keys.length} saved setting${keys.length === 1 ? "" : "s"} from ${covered ? "the backup file" : file.name}.${left}`;
+        const left = shrunk === false || skipped.includes(STORAGE_KEYS.image) ? t(" The background image did not fit, so it was left out.") : "";
+        state.message = t(keys.length === 1 ? "Restored 1 saved setting from {file}." : "Restored {count} saved settings from {file}.", {
+          count: keys.length, file: covered ? t("the backup file") : file.name,
+        }) + left;
       } catch (error) {
         state.message = error instanceof SyntaxError ? "That file is not valid JSON." : error instanceof Error ? error.message : "Could not import.";
       }
@@ -1867,7 +1875,7 @@ export function createT3Plus(deps) {
     reset() {
       const scope = state.editScope;
       if (!isBaseScope(scope)) {
-        return commitScopes(clearScopeValues(state.scopes, scope, SCOPED_PATHS.filter(isAppearancePath)), `${scopeName(scope)} has no appearance of its own now.`);
+        return commitScopes(clearScopeValues(state.scopes, scope, SCOPED_PATHS.filter(isAppearancePath)), t("{name} has no appearance of its own now.", { name: scopeName(scope) }));
       }
       const d = defaultSettings();
       const kept = Object.values(state.scopes.overrides).some((values) => Object.keys(values).some(isAppearancePath));
@@ -1895,7 +1903,7 @@ export function createT3Plus(deps) {
     clearScope(paths = null) {
       const scope = state.editScope;
       if (isBaseScope(scope)) return saveQueue;
-      return commitScopes(clearScopeValues(state.scopes, scope, paths), paths ? "" : `${scopeName(scope)} has no settings of its own now.`);
+      return commitScopes(clearScopeValues(state.scopes, scope, paths), paths ? "" : t("{name} has no settings of its own now.", { name: scopeName(scope) }));
     },
 
     // ---------- Bots ----------
@@ -2263,6 +2271,18 @@ export function createT3Plus(deps) {
         });
       }
       watchPopups();
+      const languageObserver = new win.MutationObserver(() => {
+        if (state.base.general.language === "auto") panelChanged();
+      });
+      languageObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ["lang"] });
+      const followLanguage = () => {
+        if (!doc.documentElement.lang && state.base.general.language === "auto") panelChanged();
+      };
+      win.addEventListener("languagechange", followLanguage);
+      unsubscribers.push(() => {
+        languageObserver.disconnect();
+        win.removeEventListener("languagechange", followLanguage);
+      });
       // A T3 theme switch (light/dark, another palette) changes only <html>'s class and
       // theme attributes: the glow (and the Settings preview) take the new colors right
       // away, on every page, not at some later check.

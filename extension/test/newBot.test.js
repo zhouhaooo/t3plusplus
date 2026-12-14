@@ -7,7 +7,8 @@ import { DEFAULT_BOT_MARKER, STORAGE_KEYS } from "../src/config.js";
 import { normalizeManualBots } from "../src/bots.js";
 import { suggestName } from "../src/newBot.js";
 import { SUPER_AGENT_PROMPT } from "../src/superAgent.js";
-import { createApp, createDom, settle } from "./helpers.js";
+import { createScopesStore } from "../src/settingsScopes.js";
+import { createApp, createDom, createFakeChromeStorage, settle } from "./helpers.js";
 
 const project = { environmentId: "env", projectId: "here" };
 const selection = { instanceId: "provider", model: "model", options: [{ id: "reasoningEffort", value: "high" }] };
@@ -73,7 +74,8 @@ async function setup() {
     doc.head.insertAdjacentHTML("beforeend", `<link rel="modulepreload" href="/assets/${file}">`);
   }
   const connect = () => loadBotClient(win, (url) => modules[url.split("/").pop()]);
-  const { app, storage } = createApp(dom, undefined, { loadBotClient: connect });
+  const storage = createFakeChromeStorage();
+  const { app } = createApp(dom, storage, { loadBotClient: connect, scopesStore: createScopesStore(storage.area, storage.onChanged) });
   await app.start();
   const el = (selector) => doc.querySelector(selector);
   const show = async (folder = false) => {
@@ -359,6 +361,30 @@ test("two bots in one project get independent idle threads, native drafts and de
   assert.notEqual(created[0].input.threadId, created[1].input.threadId);
   assert.equal(prompts.get("env:" + created[0].input.threadId), "编辑中的需求");
   assert.deepEqual((await connect()).titles(project).slice(-2), ["松鼠", "海鸥"]);
+});
+
+test("a new Bot copies its destination's custom prompt once, only when enabled", async () => {
+  const { app, storage, created, prompts, show, confirm } = await setup();
+  await app.actions.setSidebarFeature("superAgent", true);
+  const custom = "Coordinate work.\n  Keep indentation.\n{task}";
+  await app.actions.setSidebarFeature("superAgentPrompt", custom);
+  await storage.area.set({ [STORAGE_KEYS.scopes]: { version: 1, overrides: { "*|remote": { "sidebar.superAgentPrompt": "远程提示词" } } } });
+  await show();
+  confirm();
+  await settle();
+  const first = "env:" + created[0].input.threadId;
+  assert.equal(prompts.get(first), custom + "\n\n");
+  await show(true);
+  confirm();
+  await settle();
+  assert.equal(prompts.get("remote:" + created[1].input.threadId), "远程提示词\n\n");
+  await app.actions.setSidebarFeature("superAgent", false);
+  await show();
+  confirm();
+  await settle();
+  assert.equal(prompts.size, 2);
+  assert.equal(prompts.get(first), custom + "\n\n");
+  assert.equal(created.length, 3);
 });
 
 test("a rejected creation keeps the name editable and leaves no pending message", async () => {
