@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot 图标动态对比</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --ink: var(--foreground, CanvasText);
+  --line: var(--border, color-mix(in srgb, currentColor 16%, transparent));
+  --soft: color-mix(in srgb, var(--ink) 65%, transparent);
+  --pad: var(--secondary, color-mix(in srgb, currentColor 5%, transparent));
+  --tone: var(--chart-1, light-dark(#1476d8, #72b4fe));
+  --corners: var(--radius, 10px);
+}
+* {box-sizing:border-box}
+body {
+  margin:0 auto;
+  max-width:740px;
+  font:13px/1.55 var(--font-sans,system-ui,sans-serif);
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+button,select {
+  color:inherit; background:transparent; border:1px solid var(--line);
+  font:inherit; cursor:pointer; border-radius:8px; height:32px; padding:0 9px;
+}
+button:hover,select:hover { background:var(--pad) }
+option { color:CanvasText; background:Canvas }
+.tools,.playback,.stats { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.tools button,.stats select { margin-left:auto }
+.board {
+  --art:light-dark(#f4f6f9,#20242a);
+  --caption:light-dark(#404d5f,#c3cddd);
+  display:grid; grid-template-columns:44px repeat(3,minmax(0,1fr));
+  grid-template-rows:auto 54px auto; align-items:center; justify-items:center;
+  margin:10px 0; padding:16px; border-radius:var(--corners); background:var(--art);
+  color:var(--caption); text-align:center;
+}
+.board.invert { --art:light-dark(#20242a,#f4f6f9); --caption:light-dark(#c3cddd,#404d5f) }
+.board small { font-size:11px; font-weight:400; display:block }
+.board strong { font-size:14px; font-weight:600 }
+.board span { font-size:12px }
+.face { width:34px; height:34px }
+.large { width:min(102px,100%); height:auto; aspect-ratio:1 }
+.playback { flex-wrap:nowrap }
+.playback button { min-width:50px; font-weight:500 }
+input { min-width:40px; flex:1; accent-color:var(--tone); cursor:pointer }
+output { font:12px var(--font-mono,monospace); color:var(--soft) }
+.stats { margin-top:20px; padding-top:16px; border-top:1px solid var(--line) }
+h2 { font-size:14px; margin:0; font-weight:600 }
+.chart { display:grid; grid-template-columns:auto 1fr 1fr; gap:8px 18px; align-items:center; margin:12px 0 }
+.chart small { font-size:12px; color:var(--soft) }
+.cell { display:flex; align-items:center; gap:5px }
+.track { flex:1; height:8px; border-radius:3px; background:var(--pad) }
+.track i { display:block; height:100%; background:var(--bar); border-radius:inherit }
+.cell b { min-width:4ch; text-align:right; font-weight:500 }
+p { color:var(--soft); margin:0; font-size:12px }
+@media(max-width:480px) {
+  .board { grid-template-columns:32px repeat(3,minmax(0,1fr)); padding:16px 6px }
+  .large { width:min(68px,100%) }
+  .board strong {font-size:13px}
+  .chart {gap:9px}
+  .chart small {font-size:11px}
+  select,button {padding:0 6px}
+  .tools,.playback {gap:5px}
+}
+@media(max-width:320px) {
+  output {display:none}
+  .chart {font-size:11px; gap:6px}
+}
+</style>
+<main>
+  <div class="tools">
+    <select id="shape" aria-label="图标轮廓"></select>
+    <select id="mood" aria-label="动作"></select>
+    <button id="invert" aria-pressed="false">切换背景</button>
+  </div>
+  <div class="board" role="img" aria-label="相同动作的三种渲染方式，上排为侧栏原尺寸，下排放大查看边缘">
+    <span></span>
+    <strong>PNG<small>12 帧/秒</small></strong>
+    <strong>单 SVG<small>12 帧/秒</small></strong>
+    <strong>单 SVG<small>连续动画</small></strong>
+    <span>34 px</span>
+    <div class="face"></div><div class="face"></div><div class="face"></div>
+    <span>放大</span>
+    <div class="face large"></div><div class="face large"></div><div class="face large"></div>
+  </div>
+  <div class="playback">
+    <button id="play">暂停</button>
+    <input id="time" type="range" min="0" value="0" step="1" aria-label="动画进度，拖动时暂停">
+    <output for="time"></output>
+    <select id="speed" aria-label="播放速度">
+      <option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
+    </select>
+  </div>
+  <div class="stats">
+    <h2>离屏实测</h2>
+    <select id="count" aria-label="测试图标数量">
+      <option value="1">1 个工作中</option><option value="10">10 个不同图标</option>
+      <option value="30">30 个不同图标</option><option value="-30">30 个相同图标</option>
+    </select>
+  </div>
+  <div id="chart" class="chart" aria-live="polite"></div>
+  <p id="conditions"></p>
+  <p>首次创建包含生成、挂载和同步布局，不含异步解码与上屏。播放耗时仅统计渲染主线程的 CPU 时间。两列分别按最大值缩放。</p>
+</main>
+<script>/* bundle */</script>
+</html>
