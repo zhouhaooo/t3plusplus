@@ -1,9 +1,9 @@
-import { botArt, botClipPath, botEdgeColor, botFillUrl, botShapeHasOwnColors, botStill } from "./botArt.js";
+import { botEdgeColor, botFillUrl, botShapeHasOwnColors, botStill } from "./botArt.js";
 import { renderNotes } from "./whatsNew.js";
 import { UPDATE_COMMAND } from "./updateNotice.js";
 import { PROFILE_COLORS, profileHex } from "./profiles.js";
 import { PROFILE_ICONS, profileIconSvg } from "./profileIcons.js";
-import { applyAvatarVars, botPaintColor, PROJECT_COLOR, resolveBotPresentation, shownBotPrefs, subagentFace } from "./bots.js";
+import { applyAvatarVars, applyFaceShape, botPaintColor, PROJECT_COLOR, resolveBotPresentation, shownBotPrefs, subagentFace } from "./bots.js";
 import { APPEARANCE_ROUTE, BOT_COLORS, BOT_SHAPES, BOT_STYLES, DEFAULT_BOT_MARKER, IMAGE_LIMITS, PICKABLE_BOT_COLORS, SAME_AS_BOT, T3_SELECTORS, T3PLUS } from "./config.js";
 import { createBuilder, setAttr, setHidden, setText, uniqueId as id } from "./dom.js";
 import { createBadgeSample, createGlowSwatches, createStatusColorsSample, createSubagentSample, drawStyleFace, glowColorCss, glowSwatch, styleFace } from "./settingsPreviews.js";
@@ -769,7 +769,6 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // "Same as bot" buttons side by side read the same), then each shape (its set as the
   // hint) or each color.
   const shapeName = (w) => w === "orange" ? "Orange fruit" : w[0].toUpperCase() + w.slice(1);
-  const attr = (text) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
   /** `draw()` the first time it is asked for, the same markup after that. */
   const once = (draw) => {
     let markup = null;
@@ -780,7 +779,10 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // in its own colors.
   const faceIcon = (color, shape) => {
     const face = subagentFace({ shape, paint: "gray" }, { shape, color });
-    return `<i class="t3plus-face-icon" style="${attr(`--t3plus-bot-fill: ${botStill(face.color, face.shape).url}; --t3plus-bot-clip: ${face.clip}`)}"></i>`;
+    const icon = h("i", { class: "t3plus-face-icon" });
+    icon.style.setProperty("--t3plus-bot-fill", botStill(face.color, face.shape).url);
+    applyFaceShape(icon, face.shape, face.clip);
+    return icon.outerHTML;
   };
   const SAME_SHAPE = Object.freeze({ value: SAME_AS_BOT, label: "Bot's shape", icon: ICONS.same });
   const SAME_COLOR = Object.freeze({ value: SAME_AS_BOT, label: "Bot's color", icon: ICONS.same });
@@ -854,7 +856,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     };
     const shapeSets = SHAPE_SETS.map(([label, keys]) => ({
       label,
-      group: swatchGroup(`${label} shapes`, keys.map((k) => [k, shapeName(k)]), "shape", (mark, shape) => mark.style.setProperty("--t3plus-bot-clip", botClipPath(shape))),
+      group: swatchGroup(`${label} shapes`, keys.map((k) => [k, shapeName(k)]), "shape", applyFaceShape),
     }));
     // "Project" first: the bot follows its project's badge color.
     const colors = swatchGroup("Color", [[PROJECT_COLOR, "Project color"], ...PICKABLE_BOT_COLORS.map((k) => [k, BOT_COLORS[k].label])], "color", (mark, color) => {
@@ -903,7 +905,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
         const shown = value === PROJECT_COLOR ? project : value;
         mark.style.setProperty("--t3plus-bot-fill", botFillUrl(shown, shape));
         mark.style.setProperty("--t3plus-bot-edge", botEdgeColor(shown, shape));
-        mark.style.setProperty("--t3plus-bot-clip", clip);
+        applyFaceShape(mark, shape, clip);
       }
     }
     return {
@@ -918,8 +920,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
         message.classList.toggle("is-empty", !next.preview);
         setText(meta, next.meta ?? "");
         setHidden(meta, !next.meta);
-        // 48px: a blob from its SVG sheet (the drawn ones are made for faces up to 32px).
-        applyAvatarVars(face, { ...view, fill: botArt(view.paint, view.shape, view.mood, { vector: true }).url });
+        applyAvatarVars(face, view);
         for (const s of shapeSets) s.group.name(view.label);
         colors.name(view.label);
         const shape = view.shape; // the bot's own pick, or the one it was given

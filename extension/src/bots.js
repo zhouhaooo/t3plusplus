@@ -1,4 +1,5 @@
-import { botArt, botBadge, botClipPath, botEdgeColor, botShapeHasOwnColors, botStill, defaultBotColor, defaultBotShape, MOOD_BY_STATUS } from "./botArt.js";
+import { botArt, botBadge, botClipPath, botEdgeColor, botShapeHasOwnColors, botStill, botStops, defaultBotColor, defaultBotShape, isBlob, MOOD_BY_STATUS } from "./botArt.js";
+import { createLiveBlob } from "./liveBlob.js";
 import {
   BOT_COLORS,
   BOT_LIMITS,
@@ -275,16 +276,18 @@ export function resolveBotPresentation(bot, prefs) {
   const paint = botPaintColor(bot, p);
   const shape = botShapeFor(bot, p);
   const mood = MOOD_BY_STATUS[bot.status] ?? "awake";
-  const art = botArt(paint, shape, mood);
+  const blob = isBlob(shape) ? botStops(paint)[1] : null;
+  const art = blob ? null : botArt(paint, shape, mood);
   return {
     label: bot.titleLabel || "Bot",
     shape,
     color: p.color,
     paint,
     mood,
-    fill: art.url,
-    frames: art.frames,
-    duration: art.duration,
+    blob,
+    fill: art?.url ?? "none",
+    frames: art?.frames ?? 1,
+    duration: art?.duration ?? 0,
     clip: botClipPath(shape),
     edge: botEdgeColor(paint, shape),
     badge: faceBadge(bot, prefs, paint),
@@ -305,17 +308,16 @@ function faceBadge(bot, prefs, paint) {
 // Every check re-applied every bot's face (six style reads, two of them data URLs of a
 // few KB), also for the other profiles' hidden rows.
 const applied = new WeakMap(); // element -> the view's fields as written (and t3+'s avatars: their face and badge children)
-const AVATAR_FIELDS = ["fill", "clip", "edge", "frames", "duration", "shape", "mood", "badge"];
+const AVATAR_FIELDS = ["fill", "clip", "edge", "frames", "duration", "shape", "mood", "badge", "blob"];
 const sameFace = (was, view) => Boolean(was) && AVATAR_FIELDS.every((name) => was[name] === (view[name] ?? null));
 
 // t3+'s own avatars (a sidebar row's, the Status view's, Settings') show the face and its
 // badge on two children of their own, and the sprite clock steps those. The avatar holds
 // the face's picture (its variables, and the sheet as an unpainted background: content.css)
 // and the face child takes that picture as it is (inherit): a frame step restyles one
-// small child and parses nothing. Stepped through var() on the avatar, every step of the
-// face or its badge substituted and parsed the whole sheet again, tens of KB for a blob.
-// T3's own elements (the breadcrumb, a hover card) keep theirs in ::before: t3+ adds no
-// children to T3's elements.
+// small child and parses nothing. A blob draws directly into that child instead.
+// In breadcrumbs and hover cards only a live blob needs a child, with no text
+// so the title T3 wrote is still available for matching.
 const FACE_PART = "t3plus-bot-face";
 const BADGE_PART = "t3plus-bot-badge";
 const isPart = (el) => el.className === FACE_PART || el.className === BADGE_PART;
@@ -347,36 +349,66 @@ export function applyAvatarVars(el, view) {
   paintFace(el, view, true);
 }
 
-/** Draws a face on `el`: one of t3+'s own avatars (`own`), else an element of T3's (its ::before). */
+// Blobs have antialiased contours. Nearest-neighbor scaling doubles some
+// edge pixels and skips others as the outline moves across the pixel grid.
+export function applyFaceShape(el, shape, clip = botClipPath(shape)) {
+  setVar(el, "--t3plus-bot-clip", clip);
+  setVar(el, "--t3plus-bot-rendering", isBlob(shape) ? "auto" : null);
+}
+
+/** Draws a face on `el`: one of t3+'s own avatars (`own`), or a native title in T3. */
 function paintFace(el, view, own) {
   const badge = view.badge ?? null;
   let drawn = applied.get(el);
   // Still as drawn: t3+'s avatar with its children in place, or an element of T3's still
   // wearing the variables (T3 could have rewritten its style since: one short read).
-  const intact = own ? drawn?.face?.parentNode === el && (!drawn.tile || drawn.tile.parentNode === el) : el.style.getPropertyValue("--t3plus-bot-edge") !== "";
+  const intact = (own || view.blob)
+    ? drawn?.face?.parentNode === el && (!drawn.tile || drawn.tile.parentNode === el) && (!drawn.live || drawn.live.svg.parentNode === drawn.face)
+    : el.style.getPropertyValue("--t3plus-bot-edge") !== "";
   if (!sameFace(drawn, view) || !intact) {
+    const was = drawn;
     drawn = Object.fromEntries(AVATAR_FIELDS.map((name) => [name, view[name] ?? null]));
     setVar(el, "--t3plus-bot-fill", view.fill);
-    setVar(el, "--t3plus-bot-clip", view.clip);
+    applyFaceShape(el, view.shape, view.clip);
     setVar(el, "--t3plus-bot-edge", view.edge);
-    const animated = view.frames > 1;
-    setVar(el, "--t3plus-bot-frames", animated ? String(view.frames) : null);
+    const animated = Boolean(view.blob) || view.frames > 1;
+    setVar(el, "--t3plus-bot-frames", view.frames > 1 ? String(view.frames) : null);
+    setAttr(el, "data-t3plus-live-blob", view.blob ? "" : null);
     setAttr(el, "data-t3plus-shape", view.shape);
     setAttr(el, "data-t3plus-mood", view.mood ?? null);
     setAttr(el, "data-animated", animated ? "" : null);
     setVar(el, "--t3plus-bot-badge", badge ? badge.url : null);
     setVar(el, "--t3plus-badge-frames", badge && badge.frames > 1 ? String(badge.frames) : null);
     setAttr(el, "data-badge", badge ? (badge.frames > 1 ? "animated" : "") : null);
-    if (own) Object.assign(drawn, avatarParts(el, badge));
+    if (own || view.blob) Object.assign(drawn, avatarParts(el, badge));
+    if (view.blob) {
+      if (!own) {
+        setSprite(el, null, null);
+        drawn.face.setAttribute(T3PLUS.ownedAttr, "");
+        drawn.face.setAttribute("aria-hidden", "true");
+      }
+      if (intact && was?.blob === view.blob && was.shape === view.shape && was.mood === view.mood) {
+        drawn.live = was.live;
+      } else {
+        drawn.live = createLiveBlob(el.ownerDocument, view.blob, view.shape, view.mood);
+        drawn.face.replaceChildren(drawn.live.svg);
+      }
+    } else if (was?.live) {
+      was.live.svg.remove();
+      if (!own) {
+        setSprite(was.face, null, null);
+        was.face.remove();
+      }
+    }
     applied.set(el, drawn);
   }
   // The frames are stepped by one shared clock (spriteClock.js; it reads a sprite's frames
   // and duration, and steps only one that moves), told on every draw, drawn anew or not:
   // it lets go of a face taken off the page (the Status view hidden, Settings left), which
   // joins it again here when it is back and drawn once more.
-  if (!own) setSprite(el, view, badge);
+  if (!drawn.face) setSprite(el, view, badge);
   else {
-    setSprite(drawn.face, view, null);
+    setSprite(drawn.face, drawn.live ?? view, null);
     if (drawn.tile) setSprite(drawn.tile, null, badge);
   }
 }
@@ -388,13 +420,13 @@ function releaseFace(el) {
   for (const part of el.children) if (isPart(part)) setSprite(part, null, null);
 }
 
-const AVATAR_VARS = ["--t3plus-bot-fill", "--t3plus-bot-clip", "--t3plus-bot-edge", "--t3plus-bot-frames", "--t3plus-bot-badge", "--t3plus-badge-frames"];
+const AVATAR_VARS = ["--t3plus-bot-fill", "--t3plus-bot-clip", "--t3plus-bot-rendering", "--t3plus-bot-edge", "--t3plus-bot-frames", "--t3plus-bot-badge", "--t3plus-badge-frames"];
 /** Removes everything a face drawing set on `el` (its children, its sprite clock). */
 export function clearAvatarVars(el) {
   releaseFace(el);
   for (const part of [...el.children]) if (isPart(part)) part.remove();
   for (const name of AVATAR_VARS) el.style.removeProperty(name);
-  for (const name of ["data-t3plus-shape", "data-t3plus-mood", "data-animated", "data-badge"]) el.removeAttribute(name);
+  for (const name of ["data-t3plus-shape", "data-t3plus-mood", "data-t3plus-live-blob", "data-animated", "data-badge"]) el.removeAttribute(name);
   if (el.getAttribute("style") === "") el.removeAttribute("style");
 }
 
@@ -710,7 +742,7 @@ export function subagentMini(doc, face, status) {
   mini.className = "t3plus-bot-sub";
   if (end) mini.setAttribute("data-done", "");
   mini.style.setProperty("--t3plus-bot-fill", botStill(face.color, face.shape, (end ?? SUBAGENT_WORKING).mood).url);
-  mini.style.setProperty("--t3plus-bot-clip", face.clip);
+  applyFaceShape(mini, face.shape, face.clip);
   return mini;
 }
 

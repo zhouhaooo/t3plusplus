@@ -168,6 +168,22 @@ test("a seen bot's name brightens on hover, keyboard focus and when open, as T3'
   }
 });
 
+test("live SVGs replace the native pseudo-element and blob swatches allow smooth scaling", () => {
+  for (const parent of ["[data-t3plus-bot-breadcrumb]", "[data-t3plus-bot-hover]"]) {
+    const rule = (sel) => TOP.findLast((r) => splitSelectors(r.sel).includes(sel)).body;
+    assert.match(rule(parent + "[data-t3plus-live-blob]::before"), /content:\s*none;/);
+    assert.match(rule(parent + " > .t3plus-bot-face"), /position:\s*static;/);
+  }
+  const faces = [
+    ".t3plus-bot-face", ".t3plus-swatch-mark", ".t3plus-bot-sub::before", ".t3plus-face-icon",
+    "[data-t3plus-bot-breadcrumb]::before", "[data-t3plus-bot-hover]::before",
+  ];
+  for (const sel of faces) {
+    const drawing = TOP.findLast((r) => splitSelectors(r.sel).includes(sel) && r.body.includes("image-rendering:"));
+    assert.match(drawing.body, /image-rendering:\s*var\(--t3plus-bot-rendering, pixelated\);/, sel);
+  }
+});
+
 test("no ring around any face: no ring rule or variable, a face is one picture in its own clip, and in forced colors a shape in the highlight color", () => {
   assert.doesNotMatch(css, /data-t3plus-ring|--t3plus-ring|--t3plus-bot-ring/, "nothing of Status colors' rings is left");
   const faces = [".t3plus-bot-face", "[data-t3plus-bot-breadcrumb]::before", "[data-t3plus-bot-hover]::before"];

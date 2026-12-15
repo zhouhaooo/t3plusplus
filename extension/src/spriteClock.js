@@ -1,95 +1,88 @@
-// Steps the bot sprites (the working / needs-you faces and their badges).
-//
-// A CSS animation on background-position is ticked on the main thread at the
-// display's rate, 60 times a second or more, although these sprites change
-// only three to twelve times a second. This clock wakes exactly when one of them
-// is due its next frame and moves it by writing one custom property on that
-// element (content.css reads --t3plus-bot-x / --t3plus-badge-x), so a working
-// bot costs a handful of tiny style updates per second and nothing in between.
-// It steps only the sprites on screen: one scrolled out of the sidebar, in another
-// profile's (hidden) folder or in T3's list while the Status view covers it waits,
-// and is put on its frame of the moment as it comes back (an IntersectionObserver
-// says which are on screen). It sleeps while nothing on screen moves and while the
-// page is hidden, and keeps every face on its first frame while motion is reduced.
-
-const tracks = new Map(); // element -> { face: { frames, ms } | null, badge, faceAt, badgeAt, shown }
-const SPRITES = Object.freeze([
+// One clock per window. Fixed rates wake on frame boundaries, even on a fast
+// display. Only an on-screen blob set to "display" asks for animation frames.
+// Pixel faces and badges keep their own (usually much slower) sprite timing.
+const clocks = new Map();
+const rates = new WeakMap();
+const rateOf = (win) => rates.get(win) ?? 12;
+const PRUNE_MS = 10_000;
+const SPRITES = [
   ["face", "--t3plus-bot-x", "faceAt"],
   ["badge", "--t3plus-badge-x", "badgeAt"],
-]);
-let timer = null;
-let timerWin = null;
-const PRUNE_MS = 10_000;
-
+];
 const position = (index, frames) => `${((index / (frames - 1)) * 100).toFixed(3)}%`;
+const moves = (s) => s?.frames > 1 && s.duration > 0;
+const pace = (s) => (moves(s) ? { frames: s.frames, ms: (s.duration * 1000) / s.frames } : null);
+const paced = (p, s) => (p === null ? !moves(s) : moves(s) && p.frames === s.frames && p.ms === (s.duration * 1000) / s.frames);
 
-// Per window, made once: asked on every step.
-const motionQueries = new WeakMap(); // window -> its prefers-reduced-motion MediaQueryList, or null
-function reduced(win) {
-  if (!motionQueries.has(win)) {
-    let query = null;
-    try {
-      query = win.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
-    } catch {
-      query = null;
-    }
-    motionQueries.set(win, query);
+/** Change the sampling rate in place. Each gesture stays on the same timeline. */
+export function setBlobFps(win, fps) {
+  if (rateOf(win) === fps) return;
+  rates.set(win, fps);
+  clocks.get(win)?.wake();
+}
+
+function createClock(win) {
+  const tracks = new Map();
+  let timer = null;
+  let frame = null;
+  let waking = false;
+  let lastTick = null;
+  let motion;
+  try {
+    motion = win.matchMedia?.("(prefers-reduced-motion: reduce)");
+  } catch {
+    // A window without media queries uses ordinary motion.
   }
-  return motionQueries.get(win)?.matches === true;
-}
-
-const observers = new WeakMap(); // window -> its IntersectionObserver (none without the API: every sprite counts as shown)
-function observerOf(win) {
-  if (!observers.has(win)) {
-    const IO = win.IntersectionObserver;
-    observers.set(win, typeof IO === "function" ? new IO((entries) => onShown(win, entries)) : null);
-  }
-  return observers.get(win);
-}
-function onShown(win, entries) {
-  let back = false;
-  for (const { target, isIntersecting } of entries) {
-    const t = tracks.get(target);
-    if (!t || t.shown === isIntersecting) continue;
-    if (!target.isConnected) {
-      forget(target); // taken off the page (one on screen until then): let go now
-      continue;
+  const observer = typeof win.IntersectionObserver === "function" ? new win.IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const t = tracks.get(target);
+      if (!t) continue;
+      if (!target.isConnected) {
+        forget(target);
+      } else if (t.shown !== isIntersecting) {
+        t.shown = isIntersecting;
+        if (isIntersecting) wake();
+      }
     }
-    t.shown = isIntersecting;
-    back ||= isIntersecting;
+  }) : null;
+
+  function cancel() {
+    if (timer !== null) win.clearTimeout(timer);
+    if (frame !== null) win.cancelAnimationFrame(frame);
+    timer = frame = null;
   }
-  // Back on screen: on its frame of the moment now, not at the next wake (or never, asleep).
-  if (back) wake(win, 0);
-}
+  function wake() {
+    if (waking || !tracks.size) return;
+    cancel();
+    waking = true;
+    timer = win.setTimeout(step, 0);
+  }
+  motion?.addEventListener?.("change", wake);
+  win.document?.addEventListener?.("visibilitychange", wake);
 
-function wake(win, ms) {
-  if (timer !== null) timerWin.clearTimeout(timer);
-  timerWin = win;
-  timer = win.setTimeout(step, ms);
-}
+  function forget(el) {
+    tracks.delete(el);
+    observer?.unobserve(el);
+    for (const [, prop] of SPRITES) el.style.removeProperty(prop);
+  }
+  function stop() {
+    cancel();
+    motion?.removeEventListener?.("change", wake);
+    win.document?.removeEventListener?.("visibilitychange", wake);
+    for (const el of tracks.keys()) forget(el);
+    clocks.delete(win);
+  }
 
-/** Lets go of `el`: no longer stepped or watched, and back on its first frame. */
-function forget(el) {
-  tracks.delete(el);
-  const win = el.ownerDocument?.defaultView;
-  if (win) observers.get(win)?.unobserve(el);
-  for (const [, prop] of SPRITES) el.style.removeProperty(prop);
-}
-
-function step() {
-  timer = null;
-  const win = timerWin;
-  if (!win) return;
-  const now = win.performance?.now?.() ?? Date.now();
-  // Reduced motion: every sprite on its first frame, none stepped.
-  const still = reduced(win);
-  let next = Infinity;
-  for (const [el, t] of tracks) {
-    if (!el.isConnected) {
-      forget(el);
-      continue;
+  // Paint a single track. A zero delay asks for the next display frame.
+  function paint(el, t, { now, still, sampleAt, blobDelay }) {
+    let next = Infinity;
+    if (t.draw) {
+      if (t.drawnAt !== sampleAt) {
+        t.drawnAt = sampleAt;
+        t.draw(sampleAt);
+      }
+      next = blobDelay;
     }
-    if (!t.shown) continue;
     for (const [name, prop, at] of SPRITES) {
       const track = t[name];
       if (!track) continue;
@@ -101,58 +94,83 @@ function step() {
       }
       if (!still) next = Math.min(next, (tick + 1) * track.ms - now);
     }
+    return next;
   }
-  if (next === Infinity) {
-    // Nothing on screen moves: asleep until a sprite comes on screen or a new one is set.
-    // Others are looked at now and then: to let go of any the page dropped meanwhile
-    // (nothing reports an element that leaves the page off screen), and to move them
-    // again once motion is no longer reduced.
-    if (tracks.size) timer = win.setTimeout(step, PRUNE_MS);
-    return;
+
+  function step() {
+    timer = frame = null;
+    waking = false;
+    const now = win.performance?.now?.() ?? Date.now();
+    const hidden = win.document?.visibilityState === "hidden";
+    const still = motion?.matches === true;
+    const fps = rateOf(win);
+    const match = fps === "display" && typeof win.requestAnimationFrame === "function";
+    const period = 1000 / (fps === "display" ? 60 : fps);
+    const tickAt = Math.floor(now / period) * period;
+    const sampleAt = still ? 0 : match ? now : tickAt;
+    const blobDelay = still ? Infinity : match ? 0 : tickAt + period - now;
+    lastTick = { now, still, sampleAt, blobDelay };
+    let next = Infinity;
+    for (const [el, t] of tracks) {
+      if (!el.isConnected) forget(el);
+      else if (t.shown && !hidden) next = Math.min(next, paint(el, t, lastTick));
+    }
+    if (next === Infinity) lastTick = null;
+    if (!tracks.size) stop();
+    else if (match && next === 0) frame = win.requestAnimationFrame(step);
+    // Detached elements can disappear without an observer report while off screen.
+    else timer = win.setTimeout(step, next === Infinity ? PRUNE_MS : Math.max(4, next + 1));
   }
-  // Hidden page: look again in a second instead of stepping frames nobody sees.
-  const hidden = win.document?.visibilityState === "hidden";
-  timer = win.setTimeout(step, hidden ? 1000 : Math.max(16, next + 1));
+
+  function set(el, face, badge) {
+    const known = tracks.get(el);
+    const draw = face?.draw;
+    if (!draw && !moves(face) && !moves(badge)) {
+      if (known) forget(el);
+      return;
+    }
+    if (known && known.draw === draw && paced(known.face, face) && paced(known.badge, badge)) return;
+    const f = pace(face);
+    const b = pace(badge);
+    const kept = (key, was, is) => (known && was?.frames === is?.frames ? known[key] : -1);
+    if (!f) el.style.removeProperty("--t3plus-bot-x");
+    if (!b) el.style.removeProperty("--t3plus-badge-x");
+    const track = {
+      face: f, badge: b, faceAt: kept("faceAt", known?.face, f), badgeAt: kept("badgeAt", known?.badge, b),
+      draw, drawnAt: null, shown: known?.shown ?? true,
+    };
+    tracks.set(el, track);
+    // During a profile slide the incoming view replaces a moving copy. Start
+    // at the same pose before the browser can paint a flash of frame zero.
+    if (lastTick && track.shown && win.document?.visibilityState !== "hidden") paint(el, track, lastTick);
+    if (!known) observer?.observe(el);
+    wake();
+  }
+  return { tracks, set, wake, stop };
 }
 
-const moves = (s) => Boolean(s) && s.frames > 1 && s.duration > 0;
-/** The clock's pace for sprite `s`: { frames, ms } (a frame's), or null for one that does not move. */
-const pace = (s) => (moves(s) ? { frames: s.frames, ms: (s.duration * 1000) / s.frames } : null);
-/** Whether the clock already steps sprite `s` at pace `p` (or both stand still). */
-const paced = (p, s) => (p === null ? !moves(s) : moves(s) && p.frames === s.frames && p.ms === (s.duration * 1000) / s.frames);
-
-/**
- * Tells the clock what `el` shows. face / badge: { frames, duration (s) } for an
- * animated sprite, or null for a still one. With neither, `el` is dropped and
- * its frame properties cleared. Costs nothing when nothing changed (asked on every draw).
- */
+/** A sprite supplies { frames, duration } in seconds, a live face supplies draw(ms).
+ *  A still face or null needs no clock. Repeated draws preserve the existing track. */
 export function setSprite(el, face, badge) {
   const win = el.ownerDocument?.defaultView;
-  const known = tracks.get(el);
-  if (!win || (!moves(face) && !moves(badge))) {
-    // Nothing that moves: an element the clock does not step carries no frame property.
-    if (known) forget(el);
-    return;
+  if (!win) return;
+  let clock = clocks.get(win);
+  if (!clock) {
+    if (!face?.draw && !moves(face) && !moves(badge)) return;
+    clock = createClock(win);
+    clocks.set(win, clock);
   }
-  if (known && paced(known.face, face) && paced(known.badge, badge)) return;
-  const f = pace(face);
-  const b = pace(badge);
-  // Same sprite as before: keep its place so a re-render does not restart it.
-  const kept = (key, was, is) => (known && was?.frames === is?.frames ? known[key] : -1);
-  if (!f) el.style.removeProperty("--t3plus-bot-x");
-  if (!b) el.style.removeProperty("--t3plus-badge-x");
-  // On screen until its observer says otherwise (its first report comes after the next layout).
-  tracks.set(el, { face: f, badge: b, faceAt: kept("faceAt", known?.face, f), badgeAt: kept("badgeAt", known?.badge, b), shown: known?.shown ?? true });
-  if (!known) observerOf(win)?.observe(el);
-  if (timer === null) wake(win, 0);
+  clock.set(el, face, badge);
 }
 
-/** Stops the clock and forgets every sprite (t3+ stopped). */
-export function stopSprites() {
-  if (timer !== null) timerWin?.clearTimeout(timer);
-  timer = null;
-  for (const el of tracks.keys()) forget(el);
+/** Stop just the app's window, or all clocks for a complete teardown. */
+export function stopSprites(win) {
+  if (win) clocks.get(win)?.stop();
+  else for (const clock of clocks.values()) clock.stop();
 }
 
-/** How many elements are being stepped (tests, diagnostics). */
-export const spriteCount = () => tracks.size;
+export function spriteCount() {
+  let count = 0;
+  for (const clock of clocks.values()) count += clock.tracks.size;
+  return count;
+}

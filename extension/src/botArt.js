@@ -1,8 +1,8 @@
 import { BOT_COLORS, BOT_SHAPES, BOT_SKINS, BOT_STYLES, PICKABLE_BOT_COLORS } from "./config.js";
 import { bayerThreshold } from "./ditherMath.js";
-import { BLOB_NAMES, blobArt, setBlobRasterizer as setBlobCanvas } from "./blobAvatars.js";
+import { BLOB_NAMES, blobArt } from "./blobAvatars.js";
 
-const isBlob = (shape) => BLOB_NAMES.includes(shape);
+export const isBlob = (shape) => BLOB_NAMES.includes(shape);
 
 // Bot avatar art: 24x24 pixel-art faces, built as SVG sprite sheets and cached
 // per (color, shape, mood). The body is an ordered-dither gradient: every
@@ -471,11 +471,6 @@ export function setBotArtEncoder(encode) {
   clearArt();
   badgeCache.clear();
 }
-/** How blob sheets are drawn into pictures (blobAvatars.js setBlobRasterizer); null: as SVG. */
-export function setBlobRasterizer(fn) {
-  setBlobCanvas(fn);
-  clearArt();
-}
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const mixHex = (hex, toward, t) =>
@@ -514,15 +509,14 @@ export function botShapeHasOwnColors(shape) {
  * The face for (color, shape, mood). Ball shapes (BOT_SKINS) ignore `color`.
  * @returns {{ url: string, frames: number, duration: number }} url is a CSS url("data:...").
  */
-export function botArt(color, shape = "circle", mood = "awake", { vector = false } = {}) {
+export function botArt(color, shape = "circle", mood = "awake") {
   const s = Object.hasOwn(BOT_SHAPES, shape) ? shape : "circle";
   if (isBlob(s)) {
     // Blobs: a flat fill in the color's middle stop, black capsule eyes (blobAvatars.js).
-    // `vector`: an SVG sheet even where sheets are drawn as pictures (a face shown large).
     const c = botColorKey(color);
     const m = Object.hasOwn(MOODS, mood) ? mood : "awake";
-    const key = `blob:${c}:${s}:${m}${vector ? ":v" : ""}`;
-    return cachedArt(key) ?? keepArt(key, blobArt(botStops(c)[1], s, m, { vector }));
+    const key = `blob:${c}:${s}:${m}`;
+    return cachedArt(key) ?? keepArt(key, blobArt(botStops(c)[1], s, m));
   }
   const skin = Object.hasOwn(BOT_SKINS, s) ? BOT_SKINS[s] : null;
   // A ball shape has its own colors: the bot's color does not change it.

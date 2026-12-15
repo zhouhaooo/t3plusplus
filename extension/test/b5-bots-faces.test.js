@@ -24,6 +24,60 @@ function botRow() {
   return { bot: bots[0], decorate, strip, minis };
 }
 
+test("only blobs use smooth scaling, even when an animated avatar is reused for pixel art", () => {
+  const { decorate, strip, minis } = botRow();
+  const subs = [{ title: "Search", status: "running" }];
+  const rendering = (el) => el.style.getPropertyValue("--t3plus-bot-rendering");
+  const avatar = () => strip().closest("[data-t3plus-bot]").querySelector(".t3plus-bot-avatar");
+  decorate({ shape: "squircle", color: "blue" }, subs);
+  const face = avatar();
+  assert.ok(face.hasAttribute("data-animated"));
+  assert.equal(rendering(face), "auto");
+  assert.equal(rendering(minis()[0]), "auto");
+  decorate({ shape: "saturn", color: "blue" }, subs, { shape: "pebble", color: "same" });
+  assert.equal(avatar(), face);
+  assert.equal(rendering(face), "", "Saturn is pixel art with the same rectangular clip as a blob");
+  assert.equal(rendering(minis()[0]), "auto");
+  decorate({ shape: "squircle", color: "blue" }, subs, { shape: "robot", color: "same" });
+  assert.equal(rendering(face), "auto");
+  assert.equal(rendering(minis()[0]), "");
+});
+
+test("live blobs leave native title text intact and recover after T3 rewrites the title", () => {
+  const dom = createDom("/", `<nav aria-label="Thread breadcrumb"><button type="button"><h2>${MARKED}</h2></button></nav>${hoverCardHtml(MARKED)}`);
+  const doc = dom.window.document;
+  const heading = doc.querySelector("h2");
+  const card = doc.querySelector(".truncate");
+  const bot = { key: "env1:a", titleLabel: "Ops", status: "working", thread: { title: MARKED } };
+  const paint = (shape) => {
+    const prefs = { shape, color: "teal", badges: true };
+    decorateBotBreadcrumb(doc, { ...bot, prefs });
+    decorateBotHoverCards(doc, new Map([[MARKED, bot]]), { [bot.key]: prefs });
+  };
+  paint("pebble");
+  const svg = heading.querySelector("svg");
+  card.textContent = MARKED;
+  paint("pebble");
+  assert.equal(heading.querySelector("svg"), svg);
+  for (const el of [heading, card]) {
+    assert.equal(el.textContent, MARKED);
+    assert.equal(el.querySelectorAll(".t3plus-bot-face[data-t3plus-owned] > svg").length, 1);
+    assert.equal(el.querySelector(".t3plus-bot-badge"), null);
+  }
+  paint("circle");
+  for (const el of [heading, card]) {
+    assert.equal(el.children.length, 0);
+    assert.equal(el.hasAttribute("data-t3plus-live-blob"), false);
+  }
+  paint("cloud");
+  decorateBotBreadcrumb(doc, null);
+  decorateBotHoverCards(doc, new Map(), {});
+  for (const el of [heading, card]) {
+    assert.equal(el.innerHTML, MARKED);
+    assert.equal(el.hasAttribute("data-t3plus-live-blob"), false);
+  }
+});
+
 test("breadcrumb: the marker taken off the title in T3 while the thread is open leaves T3's new label, not the stale marked one", () => {
   const dom = createDom("/", `<nav aria-label="Thread breadcrumb"><button type="button" aria-label="Thread actions for ${MARKED}"><h2>${MARKED}</h2></button></nav>`);
   const doc = dom.window.document;

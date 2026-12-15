@@ -535,7 +535,7 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   background-image: var(--t3plus-bot-fill, none);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  image-rendering: pixelated;
+  image-rendering: var(--t3plus-bot-rendering, pixelated);
   clip-path: var(--t3plus-bot-clip, none);
 }
 .t3plus-bot-sub::before {
@@ -571,11 +571,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   pointer-events: none;
 }
 
-/* t3+'s own avatars (rows, the Status view, Settings) show the face and its badge on
-   two children of their own (bots.js), and spriteClock.js steps those. The avatar holds
-   the face's picture, unpainted, and the face takes it as it is (inherit): a frame step
-   restyles one small child, and the sheet (tens of KB for a blob) is not substituted
-   and parsed again through var() each time. */
+/* Pixel faces inherit their avatar's sprite sheet. A live blob has one inline SVG
+   in the same slot and no background image. Badges are stepped independently. */
 .t3plus-bot-avatar,
 .t3plus-bot-swatch {
   background-image: var(--t3plus-bot-fill, none);
@@ -589,7 +586,7 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 [data-t3plus-bot-hover]::before {
   background-color: var(--t3plus-bot-edge, var(--primary, #6d7cff));
   background-image: var(--t3plus-bot-fill, none);
-  /* Sprite sheets: one 24x24 frame per step, laid out horizontally. */
+  /* Sprite sheets: one square frame per step, laid out horizontally. */
   background-size: calc(var(--t3plus-bot-frames, 1) * 100%) 100%;
   /* Working / needs-you faces step through their frames: spriteClock.js moves
      --t3plus-bot-x one frame at a time, only when a frame is due. A CSS
@@ -597,7 +594,7 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
      that changes five times a second. No tweening, so it stays crisp pixel art. */
   background-position: var(--t3plus-bot-x, 0%) 0;
   background-repeat: no-repeat;
-  image-rendering: pixelated;
+  image-rendering: var(--t3plus-bot-rendering, pixelated);
   clip-path: var(--t3plus-bot-clip, circle(50% at 50% 50%));
 }
 
@@ -665,7 +662,8 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   font-size: 0 !important;
 }
 
-[data-t3plus-bot-breadcrumb]::before {
+[data-t3plus-bot-breadcrumb]::before,
+[data-t3plus-bot-breadcrumb] > .t3plus-bot-face {
   content: "";
   display: inline-block;
   flex: none;
@@ -682,12 +680,24 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   font-size: 0 !important;
 }
 
-[data-t3plus-bot-hover]::before {
+[data-t3plus-bot-hover]::before,
+[data-t3plus-bot-hover] > .t3plus-bot-face {
   content: "";
   display: inline-block;
   flex: none;
   width: 1rem;
   height: 1rem;
+}
+
+[data-t3plus-bot-breadcrumb][data-t3plus-live-blob]::before,
+[data-t3plus-bot-hover][data-t3plus-live-blob]::before {
+  content: none;
+}
+
+[data-t3plus-bot-breadcrumb] > .t3plus-bot-face,
+[data-t3plus-bot-hover] > .t3plus-bot-face {
+  position: static;
+  pointer-events: none;
 }
 
 /* The drawn names are decorative (alt text ""): the breadcrumb's heading is named by its

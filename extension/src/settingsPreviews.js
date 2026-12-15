@@ -1,6 +1,6 @@
 import { DITHER_CELL_CSS } from "./backdropRenderer.js";
 import { botBadge, botClipPath, botEdgeColor, botStill, MOOD_BY_STATUS } from "./botArt.js";
-import { applyAvatarVars, subagentFace, subagentMini } from "./bots.js";
+import { applyAvatarVars, applyFaceShape, subagentFace, subagentMini } from "./bots.js";
 import { ditherLevel, GLOW_SHAPE, glowStrength, thresholdFor } from "./ditherMath.js";
 import { setAttr, setVar } from "./dom.js";
 import { BOT_STATUS, BOT_STATUS_COLORS, STATUS_GROUPS } from "./statusView.js";
@@ -111,7 +111,7 @@ export const styleFace = (h) => h("i", { class: "t3plus-face-icon t3plus-segment
 export function drawStyleFace(el, style) {
   const shape = style.shapes?.[0] ?? SAMPLE_BOT.shape;
   el.style.setProperty("--t3plus-bot-fill", botStill(SAMPLE_BOT.color, shape).url);
-  el.style.setProperty("--t3plus-bot-clip", botClipPath(shape));
+  applyFaceShape(el, shape);
 }
 
 // ---------- Status colors: a face for each of the Status view's groups ----------

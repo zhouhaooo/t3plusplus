@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createAppearancePanel } from "../src/appearancePanel.js";
-import { botArt, botStill, setBlobRasterizer, setBotArtEncoder } from "../src/botArt.js";
+import { botArt, botStill, setBotArtEncoder } from "../src/botArt.js";
 import { BOT_COLORS, BOT_SHAPES, BOT_STYLES, DEFAULT_SETTINGS } from "../src/config.js";
 import { createDom } from "./helpers.js";
 
@@ -39,35 +39,28 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SHAPE = "Subagent shape";
 
 test("a closed shape list draws no faces; the picked one is drawn for its button, the rest once the list opens", (t) => {
-  // Counted where faces are made: a pixel face through the encoder, a blob still through the rasterizer.
+  // Pixel faces go through the encoder. Blobs are single-frame SVGs in the picker.
   let grayFaces = 0;
-  let blobSheets = 0;
   setBotArtEncoder((pixels, width, height, fills) => {
     if (fills[1] === BOT_COLORS.gray.stops[1]) grayFaces += 1;
     return null; // drawn as SVG, as without an encoder
   });
-  setBlobRasterizer(() => {
-    blobSheets += 1;
-    return null;
-  });
-  t.after(() => {
-    setBotArtEncoder(null);
-    setBlobRasterizer(null);
-  });
+  t.after(() => setBotArtEncoder(null));
   const p = setup();
   p.show();
-  // The one blob drawn: Bot style's Blobs face, in its segment.
-  const styleBlobs = blobSheets;
-  assert.equal(styleBlobs, 1, "Bot style's Blobs face");
+  const styleBlob = p.doc.querySelector('input[value="blobs"] + .t3plus-segment-face');
+  assert.equal(styleBlob.style.getPropertyValue("--t3plus-bot-fill"), botStill("purple", BOT_STYLES.blobs.shapes[0]).url);
   assert.equal(grayFaces, 0, "the bot's own on the button, nothing drawn for a closed list");
   p.show({ subagentShape: "robot" });
   assert.equal(grayFaces, 1, "the robot, for the button");
   assert.ok(p.trigger(SHAPE).querySelector(".t3plus-face-icon"));
-  assert.equal(blobSheets, styleBlobs);
+  assert.equal(p.options(SHAPE).length, 0);
   p.trigger(SHAPE).click();
   const classic = Object.keys(BOT_SHAPES).filter((s) => !Object.values(BOT_STYLES).some((style) => style.shapes?.includes(s)));
   assert.equal(grayFaces, classic.length, "every classic shape in gray (the robot drawn once)");
-  assert.equal(blobSheets - styleBlobs, BOT_STYLES.blobs.shapes.length, "and every blob");
+  for (const shape of BOT_STYLES.blobs.shapes) {
+    assert.equal(p.icon(SHAPE, shape).style.getPropertyValue("--t3plus-bot-fill"), botStill("gray", shape).url);
+  }
   const shown = p.options(SHAPE);
   assert.equal(shown.length, 1 + Object.keys(BOT_SHAPES).length);
   assert.ok(shown.slice(1).every((o) => o.querySelector(".t3plus-face-icon")), "each shape with its face");

@@ -2,12 +2,10 @@
 // eyes carry the mood. Vector shapes, not pixel art. Each blob is a smooth closed curve
 // through points made by a small radius function (original shapes: drops, pebbles,
 // squircles, lumpy blobs), turned a little for character, its eyes placed and tilted
-// to match. Each mood is a short looping animation on one sprite sheet.
+// to match. Each mood is a short loop shared by all frame rates.
 //
-// The sheet is drawn once into a canvas and kept as a PNG when the page can (a
-// rasterizer is set: setBlobRasterizer): a vector sheet of a hundred frames is laid out
-// and painted again whole on every frame step, where a picture is only moved. Without
-// one (tests, a page with no canvas), and where a face is drawn large, it is an SVG.
+// Animated avatars draw one SVG using the poses below (liveBlob.js). Swatches
+// and subagents use a single still SVG as a CSS background.
 
 const TAU = Math.PI * 2;
 
@@ -68,7 +66,7 @@ const INK = "#0e0e11";
 const W = 2.5; // capsule width
 const H = 4.9; // and height
 // One eye, centered on its spot: a rounded rect [x, y, width, height, radius], or a stroked
-// path. The same shapes for the SVG and the canvas.
+// path.
 const EYES = {
   open: { rect: [-W / 2, -H / 2, W, H, W / 2] },
   wide: { rect: [-W / 2, -H * 0.62, W, H * 1.24, W / 2] },
@@ -92,13 +90,13 @@ const mix = (hex, toward, t) => {
 };
 
 // Motion, like a living sticker: the eyes rest, then glide to a new spot (stretching a
-// little as they go), blink now and then, and the body breathes. Each mood is a loop of
-// FPS frames a second on one sprite sheet, stepped by the shared sprite clock.
+// little as they go), blink now and then, and the body breathes. Each mood has a
+// fixed set of keyframes. The display rate only changes how often we sample them.
 //   look: [t (s), dx, dy] rest points; the eyes ease from each to the next, and from
 //         the last back to the first. blinks / hops: when they start (s).
 //   breathe: how far the body stretches (fraction); sway: how far it rocks (degrees).
 // The body also leans a little toward where the eyes look.
-const FPS = 12;
+const KEYFRAMES_PER_SECOND = 12;
 const MOODS = {
   awake: { duration: 6, eyes: "open", look: [[0, 0, 0], [1.5, 0, 0], [1.95, -1.6, -0.7], [3, -1.6, -0.7], [3.45, 1.5, 0.2], [4.7, 1.5, 0.2], [5.2, 0, 0]], blinks: [1, 4.1], breathe: 0.025 },
   idle: { duration: 7.5, eyes: "open", dim: true, look: [[0, 0, 0.5], [3, 0, 0.5], [3.7, -1.2, 0.8], [6, -1.2, 0.8], [6.7, 0, 0.5]], blinks: [2.2, 5.2], breathe: 0.018 },
@@ -134,7 +132,7 @@ function bump(starts, t, len, duration) {
 
 /** One mood's frames: eye offset and scale, body stretch, hop and rock. */
 function moodFrames(m) {
-  const count = Math.round(m.duration * FPS);
+  const count = Math.round(m.duration * KEYFRAMES_PER_SECOND);
   const step = m.duration / count;
   const breaths = Math.max(1, Math.round(m.duration / 2.6)); // a breath every ~2.6 s, whole ones per loop
   return Array.from({ length: count }, (_, i) => {
@@ -169,19 +167,6 @@ const n2 = (v) => String(Math.round(v * 100) / 100);
 // A face at rest: eyes centered and open (the mood's own eyes), no breath, hop or rock.
 const REST = Object.freeze([Object.freeze({ dx: 0, dy: 0, sx: 1, sy: 1, lift: 0, breathe: 0, sway: 0 })]);
 
-// Pixels per frame of a drawn sheet: a 30px face at twice the density (and the smaller
-// ones, 12 to 20px), crisp. Larger faces (Settings' 48px one) take the SVG.
-export const BLOB_RASTER_PX = 64;
-let rasterize = null;
-/**
- * How sheets are drawn into a picture: `fn(width, height, draw)` makes a canvas of that
- * size, calls draw(ctx) on its 2D context, and returns the picture as a data: URL (or
- * null when it cannot). Null (the default) keeps every sheet an SVG.
- */
-export function setBlobRasterizer(fn) {
-  rasterize = typeof fn === "function" ? fn : null;
-}
-
 /** Each frame's pose, in the sheet's 24x24 units: the body's stretch, hop and rock, and where the eyes are. */
 function framePoses(list, start, ex, ey) {
   return list.map((_, i) => {
@@ -206,69 +191,30 @@ function svgSheet(name, body, glyph, poses, gap, tilt) {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
-const bodyPaths = new Map(); // shape -> Path2D, made on first use (only where there is a canvas)
-const RAD = Math.PI / 180;
-/** The same frames as svgSheet, drawn on a canvas: a data: URL, or null. */
-function rasterSheet(name, body, glyph, poses, gap, tilt) {
-  const px = BLOB_RASTER_PX;
-  const shape = eyeShape(glyph);
-  const url = rasterize(px * poses.length, px, (ctx) => {
-    const Path = ctx.canvas?.ownerDocument?.defaultView?.Path2D ?? globalThis.Path2D;
-    if (!bodyPaths.has(name)) bodyPaths.set(name, new Path(paths.get(name)));
-    const outline = bodyPaths.get(name);
-    const stroke = shape.stroke ? new Path(shape.stroke) : null;
-    const k = px / 24;
-    ctx.fillStyle = body;
-    ctx.strokeStyle = INK;
-    ctx.lineCap = "round";
-    poses.forEach((p, i) => {
-      ctx.setTransform(k, 0, 0, k, i * px, 0);
-      ctx.translate(p.tx, p.ty);
-      ctx.scale(p.sx, p.sy);
-      if (p.sway) {
-        ctx.translate(12, 21.5);
-        ctx.rotate(p.sway * RAD);
-        ctx.translate(-12, -21.5);
-      }
-      ctx.fillStyle = body;
-      ctx.fill(outline);
-      // The eyes, turned about their center.
-      ctx.translate(p.ox, p.oy);
-      ctx.rotate(tilt * RAD);
-      ctx.translate(-p.ox, -p.oy);
-      ctx.fillStyle = INK;
-      for (const d of [-gap / 2, gap / 2]) {
-        ctx.save();
-        ctx.translate(p.ox + d, p.oy);
-        ctx.scale(p.esx, p.esy);
-        if (stroke) {
-          ctx.lineWidth = shape.width;
-          ctx.stroke(stroke);
-        } else {
-          ctx.beginPath();
-          ctx.roundRect(...shape.rect);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    });
-  });
-  return typeof url === "string" && url.startsWith("data:image/") ? `url("${url}")` : null;
-}
-
-/**
- * A blob's sprite sheet for `mood`, in `fill` ("#rrggbb"): { url, frames, duration }.
- * `still`: one frame at rest instead (a subagent's face under its bot). `vector`: an
- * SVG even where sheets are drawn (a face shown larger than BLOB_RASTER_PX / 2).
- */
-export function blobArt(fill, shape, mood = "awake", { still = false, vector = false } = {}) {
+function blobSpec(fill, shape, mood, still) {
   const name = Object.hasOwn(B, shape) ? shape : "drop";
   const key = Object.hasOwn(MOODS, mood) ? mood : "awake";
   const m = MOODS[key];
   const list = still ? REST : FRAMES.get(key);
-  const [ex, ey, gap, tilt] = B[name].eyes;
   const body = m.dark ? mix(fill, "#000000", 0.28) : m.dim ? mix(fill, "#808080", 0.22) : fill;
-  const poses = framePoses(list, phase(`${fill}:${name}:${key}`, list.length), ex, ey);
-  const url = (!vector && rasterize && rasterSheet(name, body, m.eyes, poses, gap, tilt)) || svgSheet(name, body, m.eyes, poses, gap, tilt);
-  return { url, frames: poses.length, duration: still ? 0 : m.duration };
+  return { name, key, m, list, body, start: phase(`${fill}:${name}:${key}`, list.length) };
+}
+
+// The live SVG uses the same curves and timing across all display sizes and rates.
+export function blobRig(fill, shape, mood) {
+  const { name, key, m, list, body, start } = blobSpec(fill, shape, mood, false);
+  const [ex, ey, gap, tilt] = B[name].eyes;
+  return {
+    name, mood: key, body, outline: paths.get(name), eye: eye(m.eyes), eyeShape: eyeShape(m.eyes), ink: INK, gap, tilt,
+    duration: m.duration * 1000, offset: start / list.length,
+    poses: () => framePoses(list, 0, ex, ey),
+  };
+}
+
+/** SVG artwork for CSS backgrounds. A still uses a single resting pose. */
+export function blobArt(fill, shape, mood = "awake", { still = false } = {}) {
+  const { name, m, list, body, start } = blobSpec(fill, shape, mood, still);
+  const [ex, ey, gap, tilt] = B[name].eyes;
+  const poses = framePoses(list, start, ex, ey);
+  return { url: svgSheet(name, body, m.eyes, poses, gap, tilt), frames: poses.length, duration: still ? 0 : m.duration };
 }

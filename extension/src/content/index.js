@@ -11,7 +11,7 @@ import { createBackdropRenderer } from "../backdropRenderer.js";
 import { createBotFeed } from "../botFeed.js";
 import { createHomeFeed } from "../homeData.js";
 import { createBotStore } from "../bots.js";
-import { setBlobRasterizer, setBotArtEncoder } from "../botArt.js";
+import { setBotArtEncoder } from "../botArt.js";
 import { createImageStore, normalizeImageRecord } from "../imageStore.js";
 import { createRuntimeFetcher, feedsAnswered } from "../runtimeFetch.js";
 import { createSettingsStore, normalizeSettings } from "../settings.js";
@@ -45,7 +45,7 @@ const feedDeps = () => {
   };
 };
 
-// Bot faces as small PNGs instead of per-pixel SVG (see botArt.js).
+// Pixel-art faces and badges only. Animated blobs use a single inline SVG.
 setBotArtEncoder((pixels, width, height, fills) => {
   if (!fills.every((hex) => hex === "transparent" || /^#[0-9a-f]{6}$/i.test(hex))) return null;
   // [r, g, b, a]; "transparent" lets a sprite have clear pixels (the status badge's corners).
@@ -60,17 +60,6 @@ setBotArtEncoder((pixels, width, height, fills) => {
     image.data.set(palette[pixels[i]], i * 4);
   }
   ctx.putImageData(image, 0, 0);
-  return canvas.toDataURL("image/png");
-});
-// Blob sheets drawn once into a picture, not laid out and painted as SVG on every frame
-// step (blobAvatars.js).
-setBlobRasterizer((width, height, draw) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx || typeof ctx.roundRect !== "function") return null;
-  draw(ctx);
   return canvas.toDataURL("image/png");
 });
 

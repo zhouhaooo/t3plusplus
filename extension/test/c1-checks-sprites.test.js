@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { setSprite, spriteCount, stopSprites } from "../src/spriteClock.js";
+import { setBlobFps, setSprite, spriteCount, stopSprites } from "../src/spriteClock.js";
 
 // The sprite clock on a fake window: its timers run by hand, an IntersectionObserver
 // whose reports the test makes, and a reduced-motion query the test can turn.
@@ -8,7 +8,7 @@ function fakeWindow() {
   let now = 0;
   const timers = [];
   const observers = [];
-  const motion = { matches: false };
+  const motion = Object.assign(new EventTarget(), { matches: false });
   let mediaQueries = 0;
   const win = {
     performance: { now: () => now },
@@ -17,7 +17,7 @@ function fakeWindow() {
       if (timers[id - 1]) timers[id - 1].fn = null;
     },
     matchMedia: () => ((mediaQueries += 1), motion),
-    document: { visibilityState: "visible" },
+    document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
     IntersectionObserver: class {
       constructor(callback) {
         this.callback = callback;
@@ -65,7 +65,92 @@ function fakeWindow() {
 
 const WORKING = { frames: 8, duration: 1.6 }; // a frame every 200 ms
 
-beforeEach(() => stopSprites()); // one clock for every window: none left from a test before
+beforeEach(() => stopSprites());
+
+test("one clock samples all live faces at the selected rate and leaves pixel timing alone", () => {
+  for (const fps of [12, 30, 60]) {
+    const w = fakeWindow();
+    if (fps !== 12) setBlobFps(w.win, fps);
+    w.win.requestAnimationFrame = () => assert.fail("fixed rates should sleep until their next tick");
+    const first = [], second = [];
+    const pixel = w.el();
+    setSprite(w.el(), { draw: (ms) => first.push(ms) }, null);
+    setSprite(w.el(), { draw: (ms) => second.push(ms) }, null);
+    setSprite(pixel, WORKING, WORKING);
+    w.advance(999);
+    assert.deepEqual(first, Array.from({ length: fps }, (_, i) => i * (1000 / fps)));
+    assert.deepEqual(second, first);
+    assert.equal(pixel.props.get("--t3plus-bot-x"), "57.143%");
+    assert.equal(pixel.props.get("--t3plus-badge-x"), "57.143%");
+    assert.equal(w.pending().length, 1);
+    stopSprites(w.win);
+    assert.equal(w.pending().length, 0);
+  }
+});
+
+test("matching the display uses animation frames only while visible and motion is allowed", () => {
+  const w = fakeWindow();
+  const el = w.el();
+  const samples = [];
+  w.win.requestAnimationFrame = (fn) => w.win.setTimeout(fn, 8);
+  w.win.cancelAnimationFrame = w.win.clearTimeout;
+  setSprite(el, { draw: (ms) => samples.push(ms) }, null);
+  w.advance(20);
+  assert.deepEqual(samples, [0]);
+  setBlobFps(w.win, "display");
+  w.advance(24);
+  assert.deepEqual(samples, [0, 20, 28, 36, 44]);
+  w.report([[el, false]]);
+  w.advance(120);
+  assert.equal(samples.at(-1), 44);
+  assert.equal(w.pending()[0].ms, 10_000);
+  w.report([[el, true]]);
+  w.advance(0);
+  assert.equal(samples.at(-1), 164);
+  const visibility = (state) => {
+    w.win.document.visibilityState = state;
+    w.win.document.dispatchEvent(new Event("visibilitychange"));
+  };
+  visibility("hidden");
+  w.advance(100);
+  assert.equal(samples.at(-1), 164);
+  visibility("visible");
+  w.advance(0);
+  assert.equal(samples.at(-1), 264);
+  w.motion.matches = true;
+  w.motion.dispatchEvent(new Event("change"));
+  w.advance(100);
+  assert.equal(samples.at(-1), 0);
+  assert.equal(w.pending()[0].ms, 10_000);
+  w.motion.matches = false;
+  w.motion.dispatchEvent(new Event("change"));
+  w.advance(0);
+  assert.equal(samples.at(-1), 364);
+  setBlobFps(w.win, 12);
+  w.advance(100);
+  assert.equal(samples.at(-1), 5 * (1000 / 12));
+  assert.equal(w.pending().length, 1, "no animation frame left over from matching the display");
+  stopSprites(w.win);
+  visibility("visible");
+  assert.equal(w.pending().length, 0);
+});
+
+test("frame rate and teardown are independent for each window", () => {
+  const a = fakeWindow(), b = fakeWindow();
+  const first = [], second = [];
+  setBlobFps(a.win, 60);
+  setSprite(a.el(), { draw: (ms) => first.push(ms) }, null);
+  setSprite(b.el(), { draw: (ms) => second.push(ms) }, null);
+  a.advance(999);
+  b.advance(999);
+  assert.equal(first.length, 60);
+  assert.equal(second.length, 12);
+  stopSprites(a.win);
+  b.advance(1000);
+  assert.equal(second.length, 24);
+  assert.equal(spriteCount(), 1);
+  stopSprites(b.win);
+});
 
 test("sprite clock: a face off screen (scrolled away, a hidden profile's, under the Status view) is not stepped, and the clock sleeps while none on screen moves", () => {
   const w = fakeWindow();

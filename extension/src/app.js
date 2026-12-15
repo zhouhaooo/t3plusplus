@@ -2309,7 +2309,7 @@ export function createT3Plus(deps) {
       newBot.stop();
       remoteReplies?.stop();
       for (const t of botFeedQueue.splice(0)) win.clearTimeout(t);
-      stopSprites();
+      stopSprites(win);
       for (const unsubscribe of unsubscribers.splice(0)) unsubscribe();
       builtPanel?.element.remove();
       builtPanel?.leave();
