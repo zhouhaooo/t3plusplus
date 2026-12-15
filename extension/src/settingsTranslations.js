@@ -115,7 +115,7 @@ export const messages = {
   "Everything works with this T3 version.": { zh: "当前 T3 版本下各项功能正常。", ja: "このバージョンの T3 ですべての機能が動作しています。" },
   "Off until t3+ updates: {features}.": { zh: "以下功能已暂停，等待 t3+ 更新后恢复。{features}", ja: "t3+ の更新まで次の機能は無効です。{features}" },
   "Bot rows": { zh: "Bot 侧栏显示", ja: "サイドバーの Bot 表示" },
-  "Show an avatar and the last line of each bot’s reply.": { zh: "显示 Bot 头像和最近回复的最后一行。", ja: "Bot のアバターと最新の返信の最終行を表示します。" },
+  "Show each bot’s avatar, last reply line, workspace, environment and model icons.": { zh: "显示 Bot 头像、最近回复的最后一行、工作区、环境和模型图标。", ja: "Bot のアバター、最新の返信の最終行、ワークスペース、環境、モデルアイコンを表示します。" },
   "Add the prompt to the first draft of new bots. Existing bots stay unchanged.": { zh: "新建 Bot 时将预设提示词填入首条消息草稿。已有 Bot 不受影响。", ja: "新しい Bot の最初の下書きにプロンプトを挿入します。既存の Bot には影響しません。" },
   "Super Agent prompt": { zh: "Super Agent 预设提示词", ja: "Super Agent のプロンプト" },
   "Edit prompt": { zh: "编辑提示词", ja: "プロンプトを編集" },

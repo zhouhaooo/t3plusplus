@@ -339,10 +339,10 @@ test("bot rows of an arranged layout: lines by what they hold, the title kept wh
 
   // As T3 lays a card out by default: top, title, then the meta line.
   let r = lay("default");
-  assert.deepEqual(r.lines.map((l) => [l.hasAttribute("data-t3plus-bot-top"), l.hasAttribute("data-t3plus-bot-title-line"), hidden(l)]), [[true, false, false], [false, true, false], [false, false, true]]);
-  assert.equal(hidden(r.lines[0].children[0]), true, "the top line's items");
+  assert.deepEqual(r.lines.map((l) => [l.hasAttribute("data-t3plus-bot-top"), l.hasAttribute("data-t3plus-bot-title-line"), hidden(l)]), [[true, false, false], [false, true, false], [false, false, false]]);
+  assert.equal(hidden(r.lines[0].children[0]), false, "the project wrapper");
   assert.equal(r.lines[0].children[1].hasAttribute("data-t3plus-bot-status"), true, "the status slot");
-  assert.equal(r.body.getAttribute("data-t3plus-bot-lines"), "3");
+  assert.deepEqual([...r.body.querySelectorAll("[data-t3plus-bot-detail]")].map((el) => el.dataset.t3plusBotDetail), ["badge", "project", "environment", "models"]);
 
   // The title on the top line, the middle line folded: the title and its wrapper stay.
   r = lay("title-top");
@@ -353,16 +353,17 @@ test("bot rows of an arranged layout: lines by what they hold, the title kept wh
   assert.equal(hidden(wrapper), false, "the title's wrapper is not hidden");
   assert.equal(hidden(r.titleEl), false);
   assert.equal(r.titleEl.getAttribute(T3PLUS.botTitleAttr), "Ran.");
-  assert.deepEqual([...wrapper.children].filter((c) => c !== r.titleEl).map(hidden), [true, true], "its icon and project name are");
+  assert.deepEqual([...wrapper.children].filter((c) => c !== r.titleEl).map(hidden), [false, false], "the workspace badge and name stay visible");
   assert.equal(top.children[1].hasAttribute("data-t3plus-bot-status"), true);
-  assert.equal(hidden(meta), true, "the meta line");
-  assert.equal(r.body.getAttribute("data-t3plus-bot-lines"), "3");
+  assert.equal(hidden(meta), false, "the environment and model group stay visible");
+  assert.deepEqual([...meta.children].map((el) => el.dataset.t3plusBotDetail), ["environment", "models"]);
 
-  // The title on the bottom line: the middle line is the one hidden.
+  // Even with the title on the bottom line, keep the machine on the middle line.
   r = lay("title-bottom");
-  assert.deepEqual(r.lines.map(hidden), [false, true, false]);
+  assert.deepEqual(r.lines.map(hidden), [false, false, false]);
+  assert.equal(r.lines[1].firstElementChild.dataset.t3plusBotDetail, "environment");
   assert.equal(r.lines[2].hasAttribute("data-t3plus-bot-title-line"), true);
-  assert.deepEqual([...r.lines[2].children].map(hidden), [false, true], "the title, its provider icons hidden");
+  assert.deepEqual([...r.lines[2].children].map(hidden), [false, false], "the title and provider icons");
 });
 
 test("a bot row's lines follow a new arrangement both ways", () => {
@@ -375,7 +376,8 @@ test("a bot row's lines follow a new arrangement both ways", () => {
   };
   decorate();
   const [, middle, bottom] = doc.querySelector(".relative.z-10").children;
-  assert.equal(middle.hasAttribute("data-t3plus-bot-hide"), true);
+  assert.equal(middle.hasAttribute("data-t3plus-bot-hide"), false);
+  assert.equal(middle.firstElementChild.dataset.t3plusBotDetail, "environment");
   // T3 moves the title up to the middle line (the same elements, as React keeps them).
   const titleEl = bottom.querySelector("[dir]");
   middle.replaceChildren(titleEl);
@@ -385,15 +387,15 @@ test("a bot row's lines follow a new arrangement both ways", () => {
   decorate();
   assert.equal(middle.hasAttribute("data-t3plus-bot-hide"), false, "the title's new line shows");
   assert.equal(middle.hasAttribute("data-t3plus-bot-title-line"), true);
+  assert.equal(doc.querySelector("[data-t3plus-bot-detail] .lucide-laptop"), null);
   assert.equal(bottom.hasAttribute("data-t3plus-bot-hide"), true, "its old line is hidden");
   assert.equal(bottom.hasAttribute("data-t3plus-bot-title-line"), false);
 });
 
-// content.css makes a top line the title shares into the two lines by both marks on it. Its
-// selectors: that line, T3's status beside the name, and the one part under them.
+// A shared top line keeps the status and exposes the title's wrapper to the layout.
 const SHARED_TOP = "[data-t3plus-bot-top][data-t3plus-bot-title-line]";
 const SHARED_TOP_STATUS = `${SHARED_TOP} > [data-t3plus-bot-status]`;
-const SHARED_TOP_MESSAGE = `${SHARED_TOP} > :not([data-t3plus-bot-hide], [data-t3plus-bot-status])`;
+const SHARED_TOP_MESSAGE = `${SHARED_TOP} > [data-t3plus-bot-group]`;
 
 /** A card row of T3 0.1.10: the top line holds its items itself, and the title has a line of its own. */
 function oldCardRow({ key, title, word = "", project = "acme" }) {
@@ -419,7 +421,7 @@ test("a bot whose title is on the top line: that line carries both marks content
   assert.equal(wrapper.querySelector(`[${T3PLUS.botTitleAttr}]`)?.getAttribute(T3PLUS.botTitleAttr), "Ran.", "the message on its title");
 });
 
-test("no other bot row has a line with both marks: OLD's cards, NEW's other arrangements and slim rows stay as they were", () => {
+test("only the slim row shares its first line when the cards put their titles below", () => {
   const folder = "github.com/acme/api";
   const marked = (n) => `${DEFAULT_BOT_MARKER} Bot ${n}`;
   const dom = sidebar([
@@ -435,12 +437,14 @@ test("no other bot row has a line with both marks: OLD's cards, NEW's other arra
   assert.equal(bots.length, 4);
   decorateBotRows(doc, scan, bots, {}, () => "Ran.");
   assert.equal(doc.querySelectorAll("[data-t3plus-bot-top]").length, 4, "each has its top line");
-  assert.equal(doc.querySelectorAll(`${SHARED_TOP}, ${SHARED_TOP} > *`).length, 0);
+  const slim = doc.querySelector('[data-sidebar-row="env1:k4"]');
+  assert.deepEqual([...doc.querySelectorAll(SHARED_TOP)], [slim.firstElementChild]);
+  assert.equal(slim.querySelector("[data-t3plus-bot-detail]"), null, "no extra labels on a folder row with no details");
   // OLD's card as before: the name and status on top, the title on a line of its own, the branch hidden.
   const marks = (el) => el.getAttributeNames().filter((name) => name.startsWith("data-t3plus-bot-")).sort().join(" ");
   const old = [...doc.querySelector('[data-sidebar-row="env1:k1"] .relative.z-10').children];
-  assert.deepEqual(old.map(marks), ["data-t3plus-bot-name data-t3plus-bot-top", "data-t3plus-bot-title-line", "data-t3plus-bot-hide"]);
-  assert.deepEqual([...old[0].children].map(marks), ["data-t3plus-bot-hide", "data-t3plus-bot-hide", "data-t3plus-bot-status"]);
+  assert.deepEqual(old.map(marks), ["data-t3plus-bot-group data-t3plus-bot-name data-t3plus-bot-top", "data-t3plus-bot-group data-t3plus-bot-title-line", "data-t3plus-bot-hide"]);
+  assert.deepEqual([...old[0].children].map(marks), ["data-t3plus-bot-detail", "data-t3plus-bot-detail", "data-t3plus-bot-status"]);
 });
 
 test("a bot row whose title moves up to the top line and back: both marks come and go with it", () => {
@@ -459,7 +463,7 @@ test("a bot row whose title moves up to the top line and back: both marks come a
   const wrapper = top.firstElementChild;
   const titleEl = middle.querySelector("[dir]");
   assert.equal(doc.querySelectorAll(SHARED_TOP).length, 0);
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-hide"), true);
+  assert.equal(wrapper.hasAttribute("data-t3plus-bot-group"), true);
 
   // Arranged with the title on top: T3 moves it into the top line, and the middle line folds.
   wrapper.append(titleEl);
@@ -475,7 +479,7 @@ test("a bot row whose title moves up to the top line and back: both marks come a
   decorate();
   assert.equal(doc.querySelectorAll(SHARED_TOP).length, 0);
   assert.equal(middle.hasAttribute("data-t3plus-bot-title-line"), true);
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-hide"), true, "the top line's items are hidden again");
+  assert.equal(wrapper.hasAttribute("data-t3plus-bot-group"), true, "the workspace still shows after the title moves back");
 });
 
 test("the breadcrumb's actions button in another language: found by its chevron, T3's words kept around the bot's name", () => {

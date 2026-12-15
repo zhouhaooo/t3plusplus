@@ -157,6 +157,12 @@ export const T3_SELECTORS = Object.freeze({
    *  the status T3 shows in its place. */
   rowItemProject: ROW_PROJECT_NAME,
   rowItemMachineName: ":scope > svg:first-child ~ span.truncate",
+  /** Sidebar provider marks, including T3's overlapping pair when a thread uses two models.
+   *  The bot indicator and the status/hover controls are separate items. */
+  rowItemModels: 'span[aria-hidden="true"].pointer-events-none.inline-flex.shrink-0:has(svg, img)',
+  /** A project icon in its own slot or directly on a card line. T3 controls
+   *  the image's hidden attribute while loading it. */
+  rowItemProjectIcon: `img, ${PROJECT_MONOGRAM}, span.shrink-0.items-center:has(> img, > ${PROJECT_MONOGRAM})`,
   rowItemBranch: "span.flex.items-center:has(> span.flex.min-w-0)",
   rowItemTime: ".tabular-nums",
   /** That time item itself, where a layout puts the time anywhere but at the end of the top line

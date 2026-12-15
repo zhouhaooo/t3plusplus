@@ -683,7 +683,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   const healthText = h("p", { class: "t3plus-row-desc t3plus-health", role: "status", "aria-live": "polite" });
   const featuresCard = h("div", { class: "t3plus-card" }, [
     row({ title: "Status", extra: healthText }),
-    row({ title: "Bot rows", description: "Show an avatar and the last line of each bot’s reply.", control: botsToggle, paths: ["sidebar.bots"] }),
+    row({ title: "Bot rows", description: "Show each bot’s avatar, last reply line, workspace, environment and model icons.", control: botsToggle, paths: ["sidebar.bots"] }),
     row({ title: "Super Agent", description: "Add the prompt to the first draft of new bots. Existing bots stay unchanged.", control: superAgentToggle, paths: ["sidebar.superAgent"] }),
     promptRow,
     row({ title: "Every thread is a bot", description: `When off, new Bots, manually selected threads and titles marked ${DEFAULT_BOT_MARKER} are bots.`, control: botsDefaultToggle, paths: ["sidebar.botsDefault"] }),

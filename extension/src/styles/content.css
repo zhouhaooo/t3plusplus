@@ -291,18 +291,38 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 /* ---------- Sidebar: bot rows ---------- */
 
 /* Keep T3's row, hover target, menu and status controls. Each bot has a
-   portrait on the left and a name over one line of reply text on the right. */
+   portrait on the left, name, one reply line and thread details on the right. */
 [data-t3plus-bot] {
   position: relative;
 }
 
-/* Two lines on every bot row: T3's fixed card height is released so a bot
-   with a branch line is exactly as tall as one without. Newer builds hold a card
-   with a growing title at a min-height instead: released too. */
+/* Lay out T3's own items across its configurable line boundaries. The two
+   zero-height breaks keep the name, reply and details independent. No fixed
+   row heights, so missing details and an empty reply take no room. */
 [data-t3plus-bot-body] {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0 0.375rem !important;
   height: auto !important;
   min-height: 0 !important;
   padding-left: 3.375rem !important;
+}
+[data-t3plus-bot-group] {
+  display: contents !important;
+}
+[data-t3plus-bot-top]::after,
+[data-t3plus-bot-body]::after {
+  content: "";
+  flex: 0 0 100%;
+  height: 0;
+}
+[data-t3plus-bot-top]::after {
+  order: 2;
+}
+[data-t3plus-bot-body]::after {
+  order: 5;
 }
 
 /* React focuses the rename input before the next sidebar scan. */
@@ -314,7 +334,7 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 [data-t3plus-bot-top]::before {
   content: attr(data-t3plus-bot-name);
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -365,10 +385,10 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
      show the preview from the attribute. T3's sr-only title is untouched. */
   display: block !important;
   min-width: 0 !important;
-  /* Newer builds hold a title to its text's width when a spacer shares its line. The
-     spacer is hidden here, so the message fills the line and T3's time stays at its end. */
+  /* A zero basis keeps a long reply from wrapping the time onto a new line. */
+  order: 3;
   max-width: none;
-  flex: 1 1 auto !important;
+  flex: 1 1 0 !important;
   overflow: hidden;
   font-size: 0 !important;
   line-height: 0 !important;
@@ -411,115 +431,73 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
   to { transform: translateX(var(--t3plus-reply-shift)); opacity: 0; }
 }
 
-/* A title on T3's bottom line (newer builds let rows be arranged) sits as far below
-   the top line as one on the middle line, so the row is as tall as any other bot row. */
-[data-t3plus-bot-body] > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top]) {
-  margin-top: var(--spacing, 0.25rem);
-}
-/* A title that wraps keeps two lines' room where rows keep one height (newer builds, h-10):
-   the bot's latest message is one line, as tall as T3's own title line (h-5). */
-[data-t3plus-bot-body] > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top]).h-10 {
+[data-t3plus-bot-status] {
+  order: 1;
   height: 1.25rem !important;
 }
-/* Newer builds hold the title's line at a height of their own: with no message to show (and
-   no time beside it), it folds away, as on older builds. */
-[data-t3plus-bot-body] > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top]):has(> [data-t3plus-bot-title=""]):not(:has([data-t3plus-bot-time])) {
-  height: auto !important;
-  min-height: 0 !important;
-}
-
-/* T3's time where a layout puts it among a line's items (newer builds), and on the top
-   line the part of it that shows the time alone (bots.js): at its own width, so a long
-   name or message gives way to it rather than the time to them. */
 [data-t3plus-bot-time] {
   flex: none;
 }
-
-/* T3's time on a line that is neither the top nor the title's (newer builds; the status
-   slot is empty then): that line shows the time alone (bots.js), beside the name, where
-   the slot shows it by default. The lines under the top one take the whole width, as
-   before. A title on the top line keeps to the name's column. */
-[data-t3plus-bot-body]:has(> [data-t3plus-bot-time-line]) {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 0.5rem;
+[data-t3plus-bot-title-line] [data-t3plus-bot-time] {
+  order: 4;
+  line-height: 1.25rem;
 }
-[data-t3plus-bot-body] > [data-t3plus-bot-time-line] {
-  grid-area: 1 / 2;
-  height: 1.25rem;
-  /* Its top margin goes, not its right one: T3's -mr-0.75 evens out the line's
-     pr-0.75, so the time ends where the slot's does. */
-  margin-block: 0 !important;
-}
-[data-t3plus-bot-body]:has(> [data-t3plus-bot-time-line]) > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top]),
-[data-t3plus-bot-body]:has(> [data-t3plus-bot-time-line]) > .t3plus-bot-subs {
-  grid-column: 1 / -1;
+[data-t3plus-bot-title]:not([data-t3plus-bot-title=""]),
+[data-t3plus-bot-title-line] [data-t3plus-bot-time] {
+  margin-top: var(--spacing, 0.25rem);
 }
 
-/* Project-grouped rows (no card body): the row is the body and its one line
-   becomes two: name + status, then the latest message on the title span. */
-[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top] {
-  display: grid !important;
-  width: 100%;
+/* Line 3: native workspace badge and name, environment, provider stack.
+   Share spare space between the labels up to each one's natural width.
+   The icons keep their size even when both names need an ellipsis. */
+[data-t3plus-bot-detail] {
+  margin-top: 0.125rem;
+  color: var(--secondary-label, var(--muted-foreground));
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+[data-t3plus-bot-detail="badge"] {
+  order: 6;
+  flex: none;
+}
+[data-t3plus-bot-detail="project"],
+[data-t3plus-bot-detail="environment"] {
+  flex: 1 1 0;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 1.25rem 1.25rem;
-  column-gap: 0.5rem;
-  align-items: center;
-  height: auto !important;
+  max-width: max-content;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top]::before {
-  grid-area: 1 / 1;
+[data-t3plus-bot-detail="project"] {
+  order: 7;
 }
-[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top] > [data-t3plus-bot-status] {
-  grid-area: 1 / 2;
-  height: 1.25rem !important;
+[data-t3plus-bot-detail="environment"] {
+  order: 8;
+  /* Give the environment icon and its gap their own space before sharing
+     the rest equally between the two names. */
+  flex-basis: 1.125rem;
+  min-width: 0.875rem;
+  gap: 0.25rem;
 }
-[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top] > [data-t3plus-bot-title] {
-  grid-area: 2 / 1 / 3 / 3;
+[data-t3plus-bot-body]:has([data-t3plus-bot-detail="project"]) [data-t3plus-bot-detail="environment"] {
+  margin-inline-start: 0.375rem;
 }
-
-/* A title on the top line (newer builds let rows be arranged): that line becomes
-   the two lines, as a slim row's does. The name and T3's status on top, the latest
-   message on the title's part of the line below. They sit as far apart as T3's own
-   top and title lines, so the row is as tall as any other bot row. */
-[data-t3plus-bot-top][data-t3plus-bot-title-line] {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 1.25rem 1.25rem;
-  gap: 0.25rem 0.5rem;
-  align-items: center;
-  height: auto !important;
-}
-[data-t3plus-bot-top][data-t3plus-bot-title-line]::before {
-  grid-area: 1 / 1;
-}
-[data-t3plus-bot-top][data-t3plus-bot-title-line] > [data-t3plus-bot-status] {
-  grid-area: 1 / 2;
-}
-[data-t3plus-bot-top][data-t3plus-bot-title-line] > :not([data-t3plus-bot-hide], [data-t3plus-bot-status]) {
-  grid-area: 2 / 1 / 3 / 3;
-}
-/* With no message to show (and no time beside it), the message's row folds away, as a title
-   line of its own does: the row is as tall as any other bot row with no message. */
-[data-t3plus-bot-top][data-t3plus-bot-title-line]:has([data-t3plus-bot-title=""]):not(:has([data-t3plus-bot-time])) {
-  grid-template-rows: 1.25rem 0;
+[data-t3plus-bot-detail="models"] {
+  order: 9;
+  flex: none;
+  margin-inline-start: auto;
 }
 
-/* Line 3, only while a bot runs subagents: a small still face for each. */
-[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top]:has(> .t3plus-bot-subs) {
-  grid-template-rows: 1.25rem 1.25rem 0.875rem;
-}
+/* One still face per subagent, below any thread details. */
 .t3plus-bot-subs {
-  grid-area: 3 / 1 / 4 / 3;
+  order: 10;
+  flex: 0 0 100%;
   display: flex;
   align-items: center;
   gap: 0.25rem;
   height: 0.875rem;
-  margin-top: 0.0625rem;
-  /* Drawn 3px higher, nearer the message it belongs to, and still clear of its
-     descenders. Moved, not resized: the row keeps its height, so no row shifts. */
-  translate: 0 -0.1875rem;
+  margin-top: 0.125rem;
   pointer-events: auto;
 }
 .t3plus-bot-sub {
@@ -622,7 +600,7 @@ html[data-t3plus-glass] [data-t3plus-surface]:not([data-slot="composer-shell"] *
 }
 
 /* Settled threads: smaller faces (and badges), the text closer in, and room above
-   and below the two lines (T3's settled rows are one line tall: they touched). */
+   and below the bot (T3's settled rows are one line tall: they touched). */
 [data-t3plus-bot-body][data-sidebar-parent="shelf:settled"] {
   padding-left: 2.5rem !important;
   padding-block: 0.3125rem !important;

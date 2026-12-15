@@ -76,7 +76,7 @@ Or use your own image:
 <tr valign="top">
 <td>
 
-Each bot shows its animated face, thread name and the last non-empty line of its latest reply. The line scrolls only if it doesn't fit. Hover to pause and see T3's thread details. Right-click to rename the thread. Reduced motion keeps the preview still.
+Each bot shows its animated face, thread name and the last non-empty line of its latest reply. The line scrolls only if it doesn't fit. Below it, the bot keeps the workspace, environment and model icons that T3 shows for the thread. Hover to pause and see T3's thread details. Right-click to rename the thread. Reduced motion keeps the preview still.
 
 - **Moods:** eyes closed when idle, animated while working.
 - **Subagents:** small faces under the bot. Finished ones dim.

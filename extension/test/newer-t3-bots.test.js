@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { classifyBots, decorateBotBreadcrumb, decorateBotRows, noteBotRowChanges } from "../src/bots.js";
 import { DEFAULT_BOT_MARKER, STORAGE_KEYS, T3PLUS, T3_SELECTORS } from "../src/config.js";
@@ -67,6 +66,7 @@ function decorate(dom) {
 
 /** Whether `el` shows: no hide mark on it or on any container up to its row. */
 function shows(el) {
+  if (!el) return false;
   for (let up = el; up && !up.hasAttribute("data-sidebar-row"); up = up.parentElement) if (up.hasAttribute("data-t3plus-bot-hide")) return false;
   return true;
 }
@@ -81,6 +81,58 @@ const nightlyRow = (name) => cardRow({
   middle: [ITEM.title(name).replace(' dir="ltr"', name === "🤖" ? "" : ' dir="ltr"')],
   bottom: [ITEM.machine.replace('class="min-w-0 truncate"', 'dir="ltr" class="min-w-0 truncate"')],
   slot: "5m",
+});
+
+test("pinned bots use T3's monogram, project, remote environment and entire provider stack in place", () => {
+  const monogram = '<span data-slot="project-monogram" aria-hidden="true" class="inline-flex size-4"><svg><text>AC</text></svg></span>';
+  const pin = '<button class="group/unpin"><svg class="lucide lucide-pin"></svg></button>';
+  const bot = '<span role="img" aria-label="Bot" class="inline-flex shrink-0 items-center"><svg class="lucide lucide-bot"></svg></span>';
+  const providers = ITEM.agents.replace(/<svg.*<\/svg>/, '<span class="inline-flex"><span><svg class="grayscale opacity-35"></svg></span><span><svg class="fill-current opacity-60"></svg></span></span>');
+  const dom = sidebar([cardRow({
+    top: [monogram, pin, ITEM.project, ITEM.spacer], middle: [ITEM.title()],
+    bottom: [ITEM.machine.replace("lucide-laptop", "lucide-server"), ITEM.spacer, bot, providers], slot: ITEM.working,
+  })]);
+  const doc = dom.window.document;
+  const [top, , bottom] = linesOf(doc);
+  const [badge, button, project, spacer] = top.firstElementChild.children;
+  const [machine, gap, indicator, models] = bottom.children;
+  decorate(dom);
+  const items = [...doc.querySelectorAll("[data-t3plus-bot-detail]")];
+  assert.deepEqual(items, [badge, project, machine, models]);
+  assert.deepEqual(items.map((el) => el.dataset.t3plusBotDetail), ["badge", "project", "environment", "models"]);
+  assert.ok(items.every(shows));
+  assert.ok([button, spacer, gap, indicator].every((el) => !shows(el)));
+  assert.equal(models.querySelectorAll("svg").length, 2);
+  assert.equal(doc.querySelectorAll("[data-t3plus-owned] [data-t3plus-bot-detail]").length, 0);
+
+  const demo = createDemoMode(doc);
+  demo.apply({ sidebarInner: findSidebarInner(doc) });
+  assert.equal(project.textContent, demo.label("project", "acme"));
+  assert.equal(badge.textContent, projectInitials(project.textContent));
+  assert.equal(machine.textContent, demo.label("machine", "Studio"));
+  demo.restore();
+  assert.deepEqual([badge.textContent, project.textContent, machine.textContent], ["AC", "acme", "Studio"]);
+
+  project.firstChild.nodeValue = "Workspace B";
+  machine.lastElementChild.firstChild.nodeValue = "Server B";
+  assert.deepEqual([items[1].textContent, items[2].textContent], ["Workspace B", "Server B"]);
+  models.outerHTML = ITEM.agents;
+  decorate(dom);
+  const replacement = doc.querySelector('[data-t3plus-bot-detail="models"]');
+  assert.equal(replacement, bottom.lastElementChild);
+  assert.equal(replacement.querySelectorAll("svg").length, 1);
+  assert.equal(models.isConnected, false);
+});
+
+test("a branch, pull request and status icon alone do not create a details line", () => {
+  const branch = '<span class="flex items-center"><span role="img"><svg></svg></span><span class="flex min-w-0">main</span></span>';
+  const pr = '<a data-slot="inline-button"><svg></svg><span class="truncate">#21</span></a>';
+  const dom = sidebar([cardRow({ top: [ITEM.spacer], middle: [ITEM.title()], bottom: [branch, pr], slot: ITEM.working })]);
+  const doc = dom.window.document;
+  decorate(dom);
+  assert.equal(doc.querySelectorAll("[data-t3plus-bot-detail]").length, 0);
+  assert.equal(shows(linesOf(doc)[2]), false);
+  assert.ok(shows(doc.querySelector("[data-t3plus-bot-status]")));
 });
 
 test("6158: a manual bot uses its thread name, yields to native rename, then updates the name and hover card", async () => {
@@ -194,7 +246,7 @@ test("a bot keeps T3's time beside its title where a layout puts it there (title
     assert.ok(shows(time), `${name}: the time shows`);
     assert.equal(time.hasAttribute("data-t3plus-bot-time"), true, `${name}: marked as T3's time`);
     assert.equal(shows(doc.querySelector("[dir]")), true, `${name}: the title`);
-    assert.deepEqual([...titleLine.children].filter((c) => c !== time && !c.hasAttribute("dir")).map(shows), name.includes("bottom") ? [false, false] : [false], `${name}: the spacer and provider icons do not`);
+    assert.deepEqual([...titleLine.children].filter((c) => c !== time && !c.hasAttribute("dir")).map(shows), name.includes("bottom") ? [false, true] : [false], `${name}: hide the spacer and keep provider icons`);
     // The status slot stays the row's status (t3+'s jump hints go in the first one: profiles.js).
     assert.equal(doc.querySelector("[data-t3plus-bot-status]"), doc.querySelector(T3_SELECTORS.rowStatusSlot), name);
     assert.equal(doc.querySelectorAll("[data-t3plus-bot-time]").length, 1, name);
@@ -209,43 +261,33 @@ test("a bot keeps T3's time on its top line where a layout puts it before other 
   const [wrapper, slot] = top.children;
   const time = timeOf(doc);
   assert.equal(shows(time), true, "the time shows");
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-hide"), false, "its part of the line stays");
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-time"), true, "marked (content.css keeps it at its own width)");
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-status"), false, "not as the status slot");
-  assert.deepEqual([...wrapper.children].map(shows), [false, true, false], "only the time shows in it");
-  assert.equal(slot.hasAttribute("data-t3plus-bot-status"), true);
-  assert.equal(doc.querySelector("[data-t3plus-bot-status]"), slot, "the first status mark is still the slot's");
-  assert.deepEqual([shows(middle), shows(meta)], [true, false]);
-
-  // T3 moves the time to the meta line: that line shows it alone, and the top line's marks go.
+  const check = () => {
+    assert.equal(wrapper.hasAttribute("data-t3plus-bot-group"), true);
+    assert.equal(wrapper.hasAttribute("data-t3plus-bot-time"), false, "status icon hiding must not reach the badge");
+    assert.equal(wrapper.hasAttribute("data-t3plus-bot-status"), false);
+    assert.equal(doc.querySelector("[data-t3plus-bot-status]"), slot);
+    assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-time]")], [time]);
+    assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-detail]")].map((el) => el.dataset.t3plusBotDetail), ["badge", "project", "environment"]);
+    assert.ok([middle, meta, time, ...wrapper.children, ...meta.children].every(shows));
+  };
+  check();
+  // T3 moves the same time item to the meta line and back again.
   meta.append(time);
   decorate(dom);
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-hide"), true, "the top line's items are hidden again");
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-time"), false);
-  assert.equal(time.hasAttribute("data-t3plus-bot-time"), true);
-  assert.equal(shows(time), true, "the time still shows");
-  assert.equal(meta.hasAttribute("data-t3plus-bot-time-line"), true);
-  assert.deepEqual([...meta.children].map(shows), [false, true], "beside the machine, which does not");
-  assert.deepEqual([shows(middle), shows(meta)], [true, true]);
-
-  // And back to the top line: the meta line is hidden again, with no time mark left on it.
+  check();
   wrapper.insertBefore(time, wrapper.lastElementChild);
   decorate(dom);
-  assert.deepEqual([...wrapper.children].map(shows), [false, true, false]);
-  assert.equal(wrapper.hasAttribute("data-t3plus-bot-time"), true);
-  assert.equal(meta.hasAttribute("data-t3plus-bot-time-line"), false);
-  assert.deepEqual([shows(middle), shows(meta)], [true, false]);
-  assert.equal(doc.querySelectorAll("[data-t3plus-bot-time-line]").length, 0);
+  check();
 });
 
-test("a bot shows T3's time where a layout puts it on a line of its own: that line shows it alone", () => {
+test("times arranged separately stay beside the name even on lines shared with details", () => {
   for (const [name, layout, timeLineAt] of [
     // The layout the finding names: the time at the end of the bottom line.
     ["time ending the bottom line", { top: [ITEM.icon, ITEM.project], middle: [ITEM.title()], bottom: [ITEM.machine, ITEM.spacer, ITEM.agents, ITEM.time()] }, 2],
     ["the status in the time's place on the bottom line", { top: [ITEM.icon, ITEM.project], middle: [ITEM.title()], bottom: [ITEM.time(ITEM.working), ITEM.machine] }, 2],
     ["the time on the middle line, the title on the bottom one", { top: [ITEM.icon, ITEM.project], middle: [ITEM.machine, ITEM.spacer, ITEM.time()], bottom: [ITEM.title(), ITEM.agents] }, 1],
     ["the title on the top line, the time on the bottom one", { top: [ITEM.icon, ITEM.title(), ITEM.project], bottom: [ITEM.machine, ITEM.time()] }, 1],
-    ["the title on the top line, the time on the middle one, the bottom line hidden", { top: [ITEM.icon, ITEM.title(), ITEM.project], middle: [ITEM.time()], bottom: [ITEM.machine] }, 1],
+    ["the title on the top line, the time on the middle one, the environment below", { top: [ITEM.icon, ITEM.title(), ITEM.project], middle: [ITEM.time()], bottom: [ITEM.machine] }, 1],
   ]) {
     const dom = sidebar([cardRow(layout)]);
     const doc = dom.window.document;
@@ -254,65 +296,52 @@ test("a bot shows T3's time where a layout puts it on a line of its own: that li
     const time = timeOf(doc);
     const timeLine = lines[timeLineAt];
     assert.ok(timeLine.contains(time), name);
-    assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-time-line]")], [timeLine], `${name}: the time's line, and only it`);
+    assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-time]")], [time], name);
+    assert.equal(timeLine.hasAttribute("data-t3plus-bot-group"), true, name);
     assert.equal(shows(timeLine), true, `${name}: that line shows`);
     assert.equal(timeLine.hasAttribute("data-t3plus-bot-title-line"), false, name);
-    assert.deepEqual([...timeLine.children].filter(shows), [time], `${name}: the time alone`);
+    assert.deepEqual([...timeLine.children].filter((el) => shows(el) && !el.hasAttribute("data-t3plus-bot-detail")), [time], `${name}: only the time and details`);
     assert.equal(time.hasAttribute("data-t3plus-bot-time"), true, `${name}: marked as T3's time (its status icon is hidden)`);
     assert.equal(shows(doc.querySelector("[dir]")), true, `${name}: the title`);
     // The status slot stays the row's status (t3+'s jump hints go in the first one: profiles.js).
     assert.equal(doc.querySelector("[data-t3plus-bot-status]"), doc.querySelector(T3_SELECTORS.rowStatusSlot), name);
-    // Any other line that is neither the top nor the title's is hidden as before.
-    const others = lines.filter((line) => line !== timeLine && !line.hasAttribute("data-t3plus-bot-top") && !line.hasAttribute("data-t3plus-bot-title-line"));
-    assert.deepEqual(others.map(shows), name.includes("bottom line hidden") ? [false] : [], name);
+    assert.equal(shows(doc.querySelector('[data-t3plus-bot-detail="environment"]')), true, name);
+    assert.equal(doc.querySelector("[data-t3plus-bot-title-line] [data-t3plus-bot-time]"), null, name);
   }
 });
 
-test("content.css: a time line sits beside the name and the other lines under them; OLD's and NEW's default rows stay as they were", () => {
-  const BODY = "[data-t3plus-bot-body]:has(> [data-t3plus-bot-time-line])";
-  const TIME_LINE = "[data-t3plus-bot-body] > [data-t3plus-bot-time-line]";
-  // By what they are, not as a bare :not() (filed so: a1-switch-app.test.js): a title line under the top one, t3+'s strip.
-  const UNDER = [`${BODY} > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top])`, `${BODY} > .t3plus-bot-subs`];
-  assert.match(ruleBody(BODY), /display: grid !important;[\s\S]*grid-template-columns: minmax\(0, 1fr\) auto;[\s\S]*column-gap: 0\.5rem;/);
-  assert.match(ruleBody(TIME_LINE), /grid-area: 1 \/ 2;[\s\S]*height: 1\.25rem;[\s\S]*margin-block: 0 !important;/);
-  // T3's -mr-0.75 (with its pr-0.75) stays, so the time ends where the slot's does.
-  assert.doesNotMatch(ruleBody(TIME_LINE), /margin(-right|-inline)?:/);
-  assert.match(ruleBody(UNDER.join(",\n")), /grid-column: 1 \/ -1;/);
-
+test("the subagent strip follows the details and stays separate from a rearranged time", () => {
   const dom = sidebar([
     cardRow({ key: "env1:t1", top: [ITEM.icon, ITEM.project], middle: [ITEM.title()], bottom: [ITEM.machine, ITEM.spacer, ITEM.agents, ITEM.time()] }),
     oldCardRow({ key: "env1:o1", title: `${DEFAULT_BOT_MARKER} Old` }),
     cardRow({ key: "env1:n1", title: `${DEFAULT_BOT_MARKER} New`, top: [ITEM.icon, ITEM.project, ITEM.spacer], middle: [ITEM.title(`${DEFAULT_BOT_MARKER} New`)], bottom: [ITEM.machine, ITEM.spacer, ITEM.agents], slot: "2h" }),
   ]);
   const doc = dom.window.document;
-  // The strip of a bot running subagents is t3+'s line in the body: under the two lines too.
   const scan = scanSidebar(findSidebarInner(doc));
   const subagents = [{ title: "Scout", status: "running" }];
   decorateBotRows(doc, scan, classifyBots(scan, DEFAULT_BOT_MARKER), {}, () => "Deployed the fix.", (key) => (key === "env1:t1" ? subagents : []));
-  const body = (key) => doc.querySelector(`[data-sidebar-row="${key}"] [data-t3plus-bot-body]`);
-  assert.deepEqual([...doc.querySelectorAll(BODY)], [body("env1:t1")], "only the row with a time line is a grid");
-  const [, middle, bottom, strip] = body("env1:t1").children;
-  assert.equal(strip.className, "t3plus-bot-subs");
-  assert.deepEqual([...doc.querySelectorAll(TIME_LINE)], [bottom]);
-  assert.deepEqual([...doc.querySelectorAll(UNDER.join(", "))], [middle, strip], "the message's line and the strip, across both columns");
-  // With the title on the top line, that line keeps to the name's column: nothing else spans.
-  const shared = sidebar([cardRow({ top: [ITEM.icon, ITEM.title(), ITEM.project], bottom: [ITEM.machine, ITEM.time()] })]);
-  decorate(shared);
-  const sharedDoc = shared.window.document;
-  assert.equal(sharedDoc.querySelectorAll(BODY).length, 1);
-  assert.equal(sharedDoc.querySelectorAll(UNDER.join(", ")).length, 0);
+  const [body] = doc.querySelectorAll("[data-t3plus-bot-body]");
+  const [, middle, bottom, strip] = body.children;
+  assert.deepEqual([...doc.querySelectorAll(".t3plus-bot-subs")], [strip]);
+  assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-time]")], [bottom.lastElementChild]);
+  assert.equal(middle.hasAttribute("data-t3plus-bot-title-line"), true);
+  assert.deepEqual([...bottom.children].map(shows), [true, false, true, true]);
+  assert.match(ruleBody(".t3plus-bot-subs"), /order: 10;[\s\S]*flex: 0 0 100%;/);
 });
 
-test("a time line's mark goes with the bot: a row that is no bot any more keeps none of it", () => {
-  const dom = sidebar([cardRow({ top: [ITEM.icon, ITEM.project], middle: [ITEM.title()], bottom: [ITEM.machine, ITEM.time()] })]);
+test("removing a bot restores all native lines, including the time, details and hidden items", () => {
+  const dom = sidebar([cardRow({ top: [ITEM.icon, ITEM.project, ITEM.spacer], middle: [ITEM.title()], bottom: [ITEM.machine, ITEM.time(), ITEM.agents] })]);
   const doc = dom.window.document;
+  const row = doc.querySelector("[data-sidebar-row]");
+  const original = row.innerHTML;
   decorate(dom);
-  assert.equal(doc.querySelectorAll("[data-t3plus-bot-time-line]").length, 1);
-  // The marker taken off the title: T3's own row again.
+  assert.equal(row.querySelectorAll("[data-t3plus-bot-detail]").length, 4);
+  assert.equal(row.querySelectorAll("[data-t3plus-bot-time]").length, 1);
   doc.querySelector("[dir]").textContent = "Ops";
-  doc.querySelector("[data-sidebar-row]").setAttribute("aria-label", "Ops, acme");
+  row.setAttribute("aria-label", "Ops, acme");
   assert.equal(decorate(dom).length, 0);
-  assert.equal(doc.querySelectorAll("[data-t3plus-bot-time-line], [data-t3plus-bot-time], [data-t3plus-bot-hide]").length, 0);
+  assert.equal(row.innerHTML, original.replace(BOT, "Ops"));
+  assert.equal(row.hasAttribute(T3PLUS.botAttr), false);
 });
 
 test("a bot with its title and T3's time on the top line keeps both on the message's part of it", () => {
@@ -326,7 +355,9 @@ test("a bot with its title and T3's time on the top line keeps both on the messa
   assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-top][data-t3plus-bot-title-line] > [data-t3plus-bot-status]")], [slot]);
   assert.deepEqual([...doc.querySelectorAll("[data-t3plus-bot-top][data-t3plus-bot-title-line] > :not([data-t3plus-bot-hide], [data-t3plus-bot-status])")], [wrapper]);
   assert.equal(wrapper.hasAttribute("data-t3plus-bot-time"), false, "the title's part is no time part");
-  assert.deepEqual([...wrapper.children].map(shows), [false, true, true, false], "the title and the time show, the icon and project do not");
+  assert.deepEqual([...wrapper.children].map(shows), [true, true, true, true]);
+  assert.equal(top.querySelector("[data-t3plus-bot-title-line] [data-t3plus-bot-time]"), timeOf(doc));
+  assert.deepEqual([...wrapper.querySelectorAll("[data-t3plus-bot-detail]")].map((el) => el.dataset.t3plusBotDetail), ["badge", "project"]);
 });
 
 test("OLD's rows and NEW's default layout get no time mark (their time is in the status slot)", () => {
@@ -337,47 +368,44 @@ test("OLD's rows and NEW's default layout get no time mark (their time is in the
   const doc = dom.window.document;
   assert.equal(decorate(dom).length, 2);
   assert.equal(doc.querySelectorAll("[data-t3plus-bot-time]").length, 0);
-  const marks = (el) => el.getAttributeNames().filter((name) => name.startsWith("data-t3plus-bot-")).sort().join(" ");
   for (const key of ["env1:o1", "env1:n1"]) {
-    const lines = [...doc.querySelector(`[data-sidebar-row="${key}"] .relative.z-10`).children];
-    assert.deepEqual(lines.map(marks), ["data-t3plus-bot-name data-t3plus-bot-top", "data-t3plus-bot-title-line", "data-t3plus-bot-hide"], key);
-    assert.deepEqual([...lines[0].children].map(marks), key === "env1:o1" ? ["data-t3plus-bot-hide", "data-t3plus-bot-hide", "data-t3plus-bot-status"] : ["data-t3plus-bot-hide", "data-t3plus-bot-status"], key);
+    const row = doc.querySelector(`[data-sidebar-row="${key}"]`);
+    const [top, middle, bottom] = row.querySelector(".relative.z-10").children;
+    assert.equal(top.hasAttribute("data-t3plus-bot-top"), true, key);
+    assert.equal(top.lastElementChild.hasAttribute("data-t3plus-bot-status"), true, key);
+    assert.equal(middle.hasAttribute("data-t3plus-bot-title-line"), true, key);
+    assert.equal(shows(bottom), key === "env1:n1", "only the new card has a machine or provider on this line");
+    const details = [...row.querySelectorAll("[data-t3plus-bot-detail]")];
+    assert.deepEqual(details.map((el) => el.dataset.t3plusBotDetail), key === "env1:o1" ? ["badge", "project"] : ["badge", "project", "environment", "models"]);
+    assert.ok(details.every(shows));
   }
 });
 
-test("content.css: the shared top line's grid, T3's time kept at its width, and a bottom title line as far down as a middle one", () => {
-  const css = readFileSync(new URL("../src/styles/content.css", import.meta.url), "utf8");
-  const slimTitle = '[data-t3plus-bot-body="slim"] > [data-t3plus-bot-top] > [data-t3plus-bot-title] {\n  grid-area: 2 / 1 / 3 / 3;\n}\n\n';
-  const shared = css.indexOf(`${slimTitle}/* A title on the top line (newer builds let rows be arranged)`);
-  assert.ok(shared > 0, "the shared top line's rules follow the slim row's title");
-  assert.ok(css.indexOf("}\n\n/* Line 3, only while a bot runs subagents", shared) > shared, "and come before line 3");
-  assert.match(ruleBody("[data-t3plus-bot-top][data-t3plus-bot-title-line]"), /display: grid !important;[\s\S]*grid-template-rows: 1\.25rem 1\.25rem;[\s\S]*gap: 0\.25rem 0\.5rem;/);
-  assert.match(ruleBody("[data-t3plus-bot-top][data-t3plus-bot-title-line] > [data-t3plus-bot-status]"), /grid-area: 1 \/ 2;/);
-  assert.match(ruleBody("[data-t3plus-bot-top][data-t3plus-bot-title-line] > :not([data-t3plus-bot-hide], [data-t3plus-bot-status])"), /grid-area: 2 \/ 1 \/ 3 \/ 3;/);
-  // The message's flex basis is its text, so T3's slight shrink on the time cut it to "2…".
+test("content.css: the name and status, single reply, then workspace, environment and model stack", () => {
+  assert.match(ruleBody("[data-t3plus-bot-body]"), /display: flex !important;[\s\S]*flex-flow: row wrap !important;/);
+  assert.match(ruleBody("[data-t3plus-bot-group]"), /display: contents !important;/);
+  assert.match(ruleBody("[data-t3plus-bot-top]::after,\n[data-t3plus-bot-body]::after"), /flex: 0 0 100%;[\s\S]*height: 0;/);
+  const order = (selector) => Number(ruleBody(selector).match(/order: (\d+);/)[1]);
+  const details = ["badge", "project", "environment", "models"].map((kind) => `[data-t3plus-bot-detail="${kind}"]`);
+  assert.deepEqual([
+    "[data-t3plus-bot-status]", "[data-t3plus-bot-top]::after",
+    "[data-t3plus-bot-title]", "[data-t3plus-bot-title-line] [data-t3plus-bot-time]", "[data-t3plus-bot-body]::after",
+    ...details, ".t3plus-bot-subs",
+  ].map(order), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.match(ruleBody("[data-t3plus-bot-time]"), /flex: none;/);
   assert.match(ruleBody("[data-t3plus-bot-time] svg:not(button svg)"), /display: none !important;/);
-  // T3 caps a title sharing its line with a spacer (max-w-max). The spacer is hidden in a bot
-  // row, so the message fills the line and the time stays at its end.
-  assert.match(ruleBody("[data-t3plus-bot-title]"), /max-width: none;[\s\S]*flex: 1 1 auto !important;/);
-  // T3's middle line is mt-1 (var(--spacing)): the same margin, so a middle title line (and OLD's) does not move.
-  const bottomTitle = "[data-t3plus-bot-body] > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top])";
-  assert.match(ruleBody(bottomTitle), /margin-top: var\(--spacing, 0\.25rem\);/);
-  const dom = sidebar([
-    cardRow({ key: "env1:b1", top: [ITEM.icon, ITEM.project], middle: [ITEM.machine], bottom: [ITEM.title()] }),
-    cardRow({ key: "env1:t1", title: `${DEFAULT_BOT_MARKER} Top`, top: [ITEM.icon, ITEM.title(`${DEFAULT_BOT_MARKER} Top`)], bottom: [ITEM.machine], slot: "2h" }),
-  ]);
-  decorate(dom);
-  const doc = dom.window.document;
-  assert.deepEqual([...doc.querySelectorAll(bottomTitle)].map((line) => line.className.split(" ")[0]), ["mt-0.5"], "the bottom title line, not a shared top line");
+  assert.match(ruleBody("[data-t3plus-bot-title]"), /max-width: none;[\s\S]*flex: 1 1 0 !important;/);
+  assert.match(ruleBody(details.slice(1, 3).join(",\n")), /min-width: 0;[\s\S]*max-width: max-content;[\s\S]*text-overflow: ellipsis;/);
+  assert.match(ruleBody(details[3]), /flex: none;[\s\S]*margin-inline-start: auto;/);
 });
 
 test("content.css: a bot's title line is one line where T3 keeps two for a wrapping title, and folds with no message to show", () => {
   const LINE = "[data-t3plus-bot-body] > [data-t3plus-bot-title-line]:not([data-t3plus-bot-top])";
   const WRAPPED = `${LINE}.h-10`;
   const FOLDS = `${LINE}:has(> [data-t3plus-bot-title=""]):not(:has([data-t3plus-bot-time]))`;
-  assert.match(ruleBody(WRAPPED), /height: 1\.25rem !important;/);
-  assert.match(ruleBody(FOLDS), /height: auto !important;[\s\S]*min-height: 0 !important;/);
+  const SPACED = '[data-t3plus-bot-title]:not([data-t3plus-bot-title=""]),\n[data-t3plus-bot-title-line] [data-t3plus-bot-time]';
+  assert.match(ruleBody(SPACED), /margin-top: var\(--spacing, 0\.25rem\);/);
+  assert.match(ruleBody("[data-t3plus-bot-title]::after"), /line-height: 1\.25rem;/);
   // NEW (SidebarThreadRow.tsx 1709-1716, 2150-2160): a wrapping title's line is h-10 where rows
   // keep one height, min-h-5 where they fit it; else h-5.
   const named = (n) => `${DEFAULT_BOT_MARKER} ${n}`;
@@ -412,7 +440,8 @@ test("content.css: a bot's title line is one line where T3 keeps two for a wrapp
   // A title on the top line (NEW): the message's row of that line folds, as a title line of
   // its own does, unless T3's time shows on it. OLD has no such line.
   const TOP_FOLDS = '[data-t3plus-bot-top][data-t3plus-bot-title-line]:has([data-t3plus-bot-title=""]):not(:has([data-t3plus-bot-time]))';
-  assert.match(ruleBody(TOP_FOLDS), /grid-template-rows: 1\.25rem 0;/);
+  assert.deepEqual([...doc.querySelectorAll(SPACED)].map((item) => item.closest("[data-t3plus-bot-title-line]")), [lineOf("env1:w4"), lineOf("env1:w7")]);
+  assert.ok([...doc.querySelectorAll("[data-t3plus-bot-title-line]")].every((line) => line.hasAttribute("data-t3plus-bot-group")), "T3's fixed heights all yield to the content");
   assert.deepEqual([...doc.querySelectorAll(TOP_FOLDS)], [lineOf("env1:w5")]);
   assert.equal(lineOf("env1:w7").querySelector("[data-t3plus-bot-time]")?.textContent, "2h", "T3's time beside a top title keeps the message's row");
   decorateWith("Deployed the fix.");
@@ -467,6 +496,18 @@ const slimRow = ({ key = "env1:s1", title = "Fix login", label, titleHtml = null
       ${titleHtml ?? `<span class="min-w-0 text-start text-sm truncate" dir="ltr">${title}</span>`}
       <span class="relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end"><span class="inline-flex justify-end tabular-nums text-secondary-label"><span class="text-xs">2d</span></span></span>
     </div></div></li>`;
+
+test("slim bots keep the native project badge and any machine and provider items", () => {
+  const dom = sidebar([slimRow({ title: BOT, label: `${BOT}, acme`, titleHtml: ITEM.title() + ITEM.machine + ITEM.agents })]);
+  const doc = dom.window.document;
+  decorate(dom);
+  const row = doc.querySelector('[data-t3plus-bot-body="slim"]');
+  const details = [...row.querySelectorAll("[data-t3plus-bot-detail]")];
+  assert.deepEqual(details.map((el) => el.dataset.t3plusBotDetail), ["badge", "environment", "models"]);
+  assert.equal(details[0].querySelector("img"), row.querySelector("img"));
+  assert.ok(details.every(shows));
+  assert.ok(shows(row.querySelector("[data-t3plus-bot-status]")));
+});
 
 /** The letters screenshot mode drew on the slim row's badge (its --t3plus-demo-badge SVG). */
 function badgeLetters(img) {

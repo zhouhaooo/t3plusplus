@@ -435,134 +435,74 @@ const LAYOUT_ATTRS = [
   "data-t3plus-bot-top",
   "data-t3plus-bot-name",
   "data-t3plus-bot-title-line",
-  "data-t3plus-bot-lines",
+  "data-t3plus-bot-group",
+  "data-t3plus-bot-detail",
   "data-t3plus-bot-hide",
   "data-t3plus-bot-status",
   "data-t3plus-bot-time",
-  "data-t3plus-bot-time-line",
 ];
 
+const nativeChildren = (el) => [...el.children].filter((child) => !child.hasAttribute(T3PLUS.ownedAttr));
+
+// Keep T3's elements in place. React can change a label, load an icon or switch
+// providers, and screenshot mode can mask the same text and badge it always did.
+function botDetail(item, project) {
+  if (item.localName !== "span" && item.localName !== "img") return null;
+  if (item === project || item.matches(T3_SELECTORS.rowItemProject)) return "project";
+  if (item.matches(T3_SELECTORS.rowItemModels)) return "models";
+  if (item.matches(T3_SELECTORS.rowItemProjectIcon)) return "badge";
+  if (!item.hasAttribute("role") && item.firstElementChild?.localName === "svg" && item.querySelector(T3_SELECTORS.rowItemMachineName)) return "environment";
+  return null;
+}
+
 /**
- * Tags T3's row lines so CSS can lay the bot out like a chat list entry:
- *   line 1: bot name ............ T3's status/time slot
- *   line 2: last line of the latest reply, scrolling if it overflows
- * T3's branch line is hidden and the row body sizes to these two lines, so
- * every bot row is the same compact height whether or not T3 gave it a branch.
- * Newer builds let rows be arranged. With the title on the top line, that line
- * carries both the top and the title-line mark, and content.css makes it the two lines.
- * A time the layout puts anywhere but at the end of the top line is T3's own item
- * (T3_SELECTORS.rowTimeItem), and the status slot is empty: on the top line or beside
- * the title it stays, marked so (data-t3plus-bot-time, not the status slot's mark).
- * On another line, that line shows the time alone (data-t3plus-bot-time-line), and
- * content.css puts it beside the name, where the slot shows it by default.
+ * T3 lets any item sit on any line. Expose the items of those lines to one
+ * wrapping flex layout, keeping the name and native status together, the reply
+ * on its own line and the project, environment and model icons together below.
+ * A time arranged beside the title stays beside the reply. Other times sit
+ * beside the name. A folder/slim row has no card body or top-line wrapper.
  */
 function markBotLayout(row, titleEl, label) {
-  const body = [...row.children].find(
-    (child) => child.classList?.contains("relative") && child.classList?.contains("z-10"),
-  );
-  if (!body) {
-    markSlimBotLayout(row, titleEl, label);
-    return;
-  }
-  // T3's own lines only: t3+'s appended meta line is not one of them.
-  const lines = [...body.children].filter((child) => child?.nodeType === 1 && !child.hasAttribute(T3PLUS.ownedAttr));
-  // Lines by what they hold, not where they are: newer builds let the title sit on any line
-  // (rows can be arranged) and fold a line with nothing on it. The first is the top line.
-  const top = lines[0];
-  const titleLine = (titleEl && lines.find((line) => line.contains(titleEl))) || lines[1];
-  const metaLines = lines.filter((line) => line !== top && line !== titleLine);
-  // T3's time item (the status shows in it too): kept where the two lines are, and on any
-  // other line that line shows it alone.
-  const timeEl = body.querySelector(T3_SELECTORS.rowTimeItem);
-  const time = timeEl && [top, titleLine].some((line) => line?.contains(timeEl)) ? timeEl : null;
-  const timeLine = timeEl && !time ? (metaLines.find((line) => line.contains(timeEl)) ?? null) : null;
-  if (timeEl) setAttr(timeEl, "data-t3plus-bot-time", time || timeLine ? "" : null);
-  setAttr(body, "data-t3plus-bot-body", "");
-  setAttr(body, "data-t3plus-bot-lines", metaLines.length ? "3" : "2");
-  if (top) {
-    setAttr(top, "data-t3plus-bot-top", "");
-    setAttr(top, "data-t3plus-bot-name", label);
-    setAttr(top, "data-t3plus-bot-time-line", null);
-    if (top !== titleLine) setAttr(top, "data-t3plus-bot-title-line", null);
-    for (const child of [...top.children]) {
-      if (child.hasAttribute(T3PLUS.ownedAttr)) continue;
-      // Both ways: while a row is dragged, T3 renders its drop label in the status
-      // slot's element, and a hide mark left from then hid the status for good.
-      const status = child.classList?.contains(T3_CLASSES.statusSlot);
-      // The title's own part of a top line it shares stays (what else it holds is hidden below).
-      const keep = !status && top === titleLine && Boolean(titleEl) && child.contains(titleEl);
-      // The part holding T3's time stays, showing only the time.
-      const timePart = !status && !keep && Boolean(time) && child.contains(time);
-      setAttr(child, "data-t3plus-bot-status", status ? "" : null);
-      setAttr(child, "data-t3plus-bot-time", timePart ? "" : null);
-      setAttr(child, "data-t3plus-bot-hide", status || keep || timePart ? null : "");
-      if (timePart && child !== time) hideBeside(child, [time]);
+  const card = row.querySelector(T3_SELECTORS.cardRowBody);
+  const body = card ?? row;
+  const lines = nativeChildren(body);
+  const titleLine = lines.find((line) => line.contains(titleEl));
+  const top = card ? lines[0] : titleLine ?? lines[0];
+  const time = body.querySelector(T3_SELECTORS.rowTimeItem);
+  const project = card && top?.querySelector(T3_SELECTORS.rowLineProject);
+  setAttr(body, "data-t3plus-bot-body", card ? "" : "slim");
+
+  function markItems(group) {
+    const children = nativeChildren(group);
+    let visible = false;
+    for (const item of children) {
+      const status = group === top && (item.classList.contains(T3_CLASSES.statusSlot) ||
+        (item === children.at(-1) && item.classList.contains("ml-auto") && !item.hasAttribute("role")));
+      const main = status || item === titleEl || item === time;
+      // New cards wrap the items beside the status slot in a div. Do not
+      // descend into the items themselves (a provider stack is one item).
+      const wrapper = !main &&
+        ((card && group === top && item.localName === "div") || item.contains(titleEl) || item.contains(time));
+      const detail = main || wrapper ? null : botDetail(item, project);
+      const keep = wrapper ? markItems(item) : main || Boolean(detail);
+      setAttr(item, "data-t3plus-bot-group", wrapper && keep ? "" : null);
+      setAttr(item, "data-t3plus-bot-status", status ? "" : null);
+      setAttr(item, "data-t3plus-bot-time", item === time ? "" : null);
+      setAttr(item, "data-t3plus-bot-detail", detail);
+      setAttr(item, "data-t3plus-bot-hide", keep ? null : "");
+      visible ||= keep;
     }
+    return visible;
   }
-  if (titleLine) {
-    setAttr(titleLine, "data-t3plus-bot-title-line", "");
-    setAttr(titleLine, "data-t3plus-bot-time-line", null);
-    setAttr(titleLine, "data-t3plus-bot-hide", null);
-    hideBeside(titleLine, [titleEl, time]);
-  }
-  for (const line of metaLines) {
-    setAttr(line, "data-t3plus-bot-title-line", null);
-    setAttr(line, "data-t3plus-bot-time-line", line === timeLine ? "" : null);
-    setAttr(line, "data-t3plus-bot-hide", line === timeLine ? null : "");
-    if (line === timeLine) hideBeside(line, [timeEl]);
-  }
-}
 
-/**
- * Hides what a line (or a part of one) holds beside the elements it keeps shown (the title,
- * T3's time): at each level from a kept element up to the line, the siblings (not t3+'s parts,
- * nor T3's status slot), and none of the kept elements' own containers. With none of them on
- * it, the whole line's content.
- */
-function hideBeside(line, keep) {
-  const hide = (el) => {
-    if (!el.hasAttribute(T3PLUS.ownedAttr) && !el.classList?.contains(T3_CLASSES.statusSlot)) setAttr(el, "data-t3plus-bot-hide", "");
-  };
-  // Each kept element and its containers below the line.
-  const shown = new Set();
-  for (const el of keep) {
-    if (!el || el === line || !line.contains(el)) continue;
-    for (let up = el; up !== line; up = up.parentElement) shown.add(up);
+  for (const line of lines) {
+    const visible = markItems(line) || line === top;
+    setAttr(line, "data-t3plus-bot-group", visible ? "" : null);
+    setAttr(line, "data-t3plus-bot-hide", visible ? null : "");
+    setAttr(line, "data-t3plus-bot-top", line === top ? "" : null);
+    setAttr(line, "data-t3plus-bot-name", line === top ? label : null);
+    setAttr(line, "data-t3plus-bot-title-line", line === titleLine ? "" : null);
   }
-  if (!shown.size) {
-    for (const child of [...line.children]) hide(child);
-    return;
-  }
-  for (const el of shown) {
-    setAttr(el, "data-t3plus-bot-hide", null);
-    for (const sibling of [...el.parentElement.children]) if (!shown.has(sibling)) hide(sibling);
-  }
-}
-
-/**
- * T3's project-grouped rows have no card body: one line (draft mark, title,
- * provider icons, status/time) and an optional branch line sit straight in the
- * row. The row itself becomes the bot body and its first line a two-row grid
- * (content.css): the name and T3's status on top, the latest message (shown on
- * the title span) below. The branch line is hidden.
- */
-function markSlimBotLayout(row, titleEl, label) {
-  const lines = [...row.children].filter((child) => child?.nodeType === 1 && !child.hasAttribute(T3PLUS.ownedAttr));
-  const top = lines.find((line) => titleEl && line.contains(titleEl)) ?? lines[0];
-  if (!top) return;
-  setAttr(row, "data-t3plus-bot-body", "slim");
-  setAttr(row, "data-t3plus-bot-lines", "2");
-  setAttr(top, "data-t3plus-bot-top", "");
-  setAttr(top, "data-t3plus-bot-name", label);
-  // T3's own children only: t3+'s subagent strip also lives in this line.
-  const own = [...top.children].filter((child) => !child.hasAttribute(T3PLUS.ownedAttr));
-  for (const child of own) {
-    if (child === titleEl) continue;
-    const status = child.classList?.contains(T3_CLASSES.statusSlot) || (child.classList?.contains("ml-auto") && child === own.at(-1));
-    setAttr(child, status ? "data-t3plus-bot-status" : "data-t3plus-bot-hide", "");
-    setAttr(child, status ? "data-t3plus-bot-hide" : "data-t3plus-bot-status", null);
-  }
-  for (const line of lines) if (line !== top) setAttr(line, "data-t3plus-bot-hide", "");
 }
 
 function clearBotLayout(row) {
@@ -747,7 +687,7 @@ export function subagentMini(doc, face, status) {
 }
 
 /**
- * A third line of tiny faces under a bot that is running subagents: one per
+ * A strip of tiny faces under a bot that is running subagents: one per
  * subagent, in its bot's shape and color (or the ones Settings sets for them),
  * still, and dimmed once ended: happy eyes when finished, x eyes when failed.
  * Hover shows their titles. Gone when none is working any more. Returns the strip, or
@@ -760,9 +700,7 @@ function syncSubagents(doc, row, subagents, view, look) {
     strip?.remove();
     return null;
   }
-  // A card row's body stacks its lines, so the strip is a line of its own there; in
-  // a slim row it is the third row of the top line's grid (content.css). In a card's
-  // one-line top row it squeezed the bot's name.
+  // The strip takes a full line below the bot's details in either layout.
   const card = row.getAttribute("data-t3plus-bot-body") === "slim" ? null : row.querySelector(":scope > [data-t3plus-bot-body]");
   const host = card ?? row.querySelector("[data-t3plus-bot-top]") ?? row;
   if (strip && strip.parentElement !== host) host.append(strip);
