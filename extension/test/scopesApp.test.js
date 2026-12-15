@@ -245,6 +245,37 @@ test("Settings → Subagents: the bot's own to start; a shape and a color of the
   t.profiles.stop();
 });
 
+test("Blob frame rate saves numeric rates and supports display sync for a single profile", async () => {
+  const t = await setup();
+  const row = t.row("Blob frame rate");
+  const checked = () => row.querySelector("input:checked").value;
+  const pick = async (value) => {
+    row.querySelector(`input[value="${value}"]`).click();
+    await settle();
+    assert.equal(checked(), String(value));
+    assert.equal(t.app.state.settings.sidebar.blobFps, value);
+  };
+  assert.deepEqual([...row.querySelectorAll("input")].map((input) => input.value), ["12", "30", "60", "display"]);
+  assert.equal(checked(), "12");
+  await pick(60);
+  assert.equal(t.base().sidebar.blobFps, 60);
+  t.app.actions.setEditScope({ profile: "work", device: "*" });
+  await pick("display");
+  assert.deepEqual(t.scopes(), { "work|*": { "sidebar.blobFps": "display" } });
+  assert.equal(t.base().sidebar.blobFps, 60);
+  t.app.actions.setEditScope({ profile: "*", device: "*" });
+  assert.equal(checked(), "60");
+  await pick(30);
+  t.app.actions.setEditScope({ profile: "work", device: "*" });
+  assert.equal(checked(), "display");
+  row.querySelector(".t3plus-row-reset").click();
+  await settle();
+  assert.deepEqual(t.scopes(), {});
+  assert.equal(checked(), "30");
+  t.app.stop();
+  t.profiles.stop();
+});
+
 test("Settings → Status badges: off to start, a switch of its own per profile; drawn where that profile is open", async () => {
   const t = await setup();
   const toggle = () => t.panel.querySelector('[role="switch"][aria-label="Status badges"]');

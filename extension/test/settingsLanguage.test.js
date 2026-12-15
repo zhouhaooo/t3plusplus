@@ -39,6 +39,8 @@ test("Settings follows T3 live, keeps an open editor intact and remembers a manu
   assert.equal(el(".t3plus-card:not([hidden]) .t3plus-row-title").textContent, "背景");
   assert.equal(el(".t3plus-bots-search").placeholder, "搜索 Bot");
   assert.ok(el('[role="switch"][aria-label="状态颜色"]'));
+  const rates = el('[role="radiogroup"][aria-label="软团动画帧率"]');
+  assert.deepEqual([...rates.querySelectorAll("label")].map((label) => label.textContent), ["12 帧", "30 帧", "60 帧", "跟随屏幕"]);
   assert.equal(el(".t3plus-scope-pick").textContent, "所有配置");
   assert.equal(trigger.textContent, "编辑提示词");
   el(".t3plus-changelog-toggle").click();
@@ -51,11 +53,15 @@ test("Settings follows T3 live, keeps an open editor intact and remembers a manu
   await settle();
   assert.equal(trigger.textContent, "プロンプトを編集");
   assert.equal(panel.lang, "ja");
+  assert.equal(rates.getAttribute("aria-label"), "スライムのフレームレート");
+  assert.equal(rates.lastElementChild.textContent, "画面に合わせる");
   assert.match(el(".t3plus-notes li").textContent, /サブエージェント/);
   assert.equal(input.value, "Save\n{title} <b>未保存</b>");
   assert.equal(input.selectionStart, 1);
   assert.equal(doc.activeElement, input);
   await change("en");
+  assert.equal(rates.getAttribute("aria-label"), "Blob frame rate");
+  assert.equal(rates.lastElementChild.textContent, "Match display");
   assert.equal(el(".t3plus-card:not([hidden]) .t3plus-row-title").textContent, "Background");
   assert.equal(storage.area.data.get(STORAGE_KEYS.settings).general.language, "en");
   doc.documentElement.lang = "zh";

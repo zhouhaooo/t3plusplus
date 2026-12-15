@@ -397,6 +397,7 @@ export { STORAGE_KEYS } from "./storageKeys.js";
 export const GRADIENT_MODES = Object.freeze(["half-circle", "image"]);
 export const IMAGE_SOURCES = Object.freeze(["sample", "upload"]);
 export const SETTINGS_LANGUAGES = Object.freeze(["auto", "en", "zh", "ja"]);
+export const BLOB_FRAME_RATES = Object.freeze([12, 30, 60, "display"]);
 /** A subagent's shape or color that follows its bot's (settings sidebar.subagentShape/Color). */
 export const SAME_AS_BOT = "same";
 
@@ -433,6 +434,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     superAgentPrompt: "",
     /** BOT_STYLES name. */
     botStyle: "classic",
+    /** Fixed SVG animation rate, or "display" for each browser animation frame. */
+    blobFps: 12,
     /** Profile dots at the bottom of the sidebar (src/profiles.js). */
     profiles: true,
     /** The Status view (src/statusView.js): each bot wears its status's color, not its own. */

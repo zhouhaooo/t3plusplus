@@ -350,6 +350,26 @@ test("on t3+'s Settings page the copy is drawn in the settings the view lands in
   t.profiles.stop();
 });
 
+test("a live blob keeps its pose when the Status view replaces the incoming profile copy", async () => {
+  const rows =
+    folder("p/a") + thread("env:a1", `${M} Keeper`, "p/a", "Working") +
+    folder("p/b") + thread("env:b1", `${M} Builder`, "p/b", "Working");
+  const t = await setup({ rows, settings: { botStyle: "blobs", blobFps: 30 } });
+  t.dot("work").click();
+  const copy = t.copy();
+  const pose = (view) => view.querySelector(".t3plus-bot-face > svg > g").style.transform;
+  const start = pose(copy);
+  await t.started();
+  await t.clock.advance(180);
+  const moving = pose(copy);
+  assert.notEqual(moving, start);
+  t.finish();
+  assert.equal(pose(t.view()), moving);
+  await t.clock.advance(100);
+  assert.notEqual(pose(t.view()), moving, "the real view continues the animation");
+  t.profiles.stop();
+});
+
 test("a peek at another profile over the Status view changes no face on screen, though one of its bots comes back to a shape another has now", async () => {
   // Work's folder is collapsed: its bot is in the feed only. It had a shape once, which a
   // bot of Main's (dealt while it was away) has now.

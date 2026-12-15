@@ -33,7 +33,7 @@ import { dataUrlToBlob, prepareImageFile } from "./imageStore.js";
 import { defaultSettings, newWriteId, normalizeSettings } from "./settings.js";
 import { findSidebarInner, scanSidebar, threadKeyFromPath } from "./sidebar.js";
 import { threadProjectColor } from "./projectColor.js";
-import { stopSprites } from "./spriteClock.js";
+import { setBlobFps, stopSprites } from "./spriteClock.js";
 import { assignBotShapes, setBotStyle } from "./botArt.js";
 import { createHealth } from "./health.js";
 import { createUpdateToast } from "./updateNotice.js";
@@ -341,6 +341,7 @@ export function createT3Plus(deps) {
     if (stopped) return;
     const s = state.settings;
     setBotStyle(s.sidebar.botStyle);
+    setBlobFps(win, s.sidebar.blobFps);
     state.imageUrl = resolveImageUrl();
     applyComposerTheme(doc, computeComposerTheme(s, state.imageUrl, sampleLightUrl()));
     // What "Default" means in a profile's glow and bubble swatches (the dot's editor):

@@ -111,7 +111,7 @@ Five styles for bots you haven't customized:
 |:---:|:---:|:---:|:---:|:---:|
 | <img src="media/style-classic.png" width="150" alt="Classic bots"> | <img src="media/style-sports.png" width="150" alt="Sports bots"> | <img src="media/style-space.png" width="150" alt="Space bots"> | <img src="media/style-fruit.png" width="150" alt="Fruit bots"> | <img src="media/style-blobs.gif" width="150" alt="Blobs bots, gently animated"> |
 
-Blobs are always moving. They look around, blink and breathe.
+Blobs look around, blink and breathe. In Settings → t3+ → Blob frame rate, choose 12 fps (default), 30 fps, 60 fps or Match display. Each animated blob uses one SVG. The frame rate changes smoothness while the timing of each gesture stays the same. Pixel-art faces and badges keep their own timing.
 
 ## Usage
 

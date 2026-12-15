@@ -1,9 +1,11 @@
+import { DEFAULT_SETTINGS } from "./config.js";
+
 // One clock per window. Fixed rates wake on frame boundaries, even on a fast
 // display. Only an on-screen blob set to "display" asks for animation frames.
 // Pixel faces and badges keep their own (usually much slower) sprite timing.
 const clocks = new Map();
 const rates = new WeakMap();
-const rateOf = (win) => rates.get(win) ?? 12;
+const rateOf = (win) => rates.get(win) ?? DEFAULT_SETTINGS.sidebar.blobFps;
 const PRUNE_MS = 10_000;
 const SPRITES = [
   ["face", "--t3plus-bot-x", "faceAt"],

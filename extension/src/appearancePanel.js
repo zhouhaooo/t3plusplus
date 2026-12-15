@@ -4,7 +4,7 @@ import { UPDATE_COMMAND } from "./updateNotice.js";
 import { PROFILE_COLORS, profileHex } from "./profiles.js";
 import { PROFILE_ICONS, profileIconSvg } from "./profileIcons.js";
 import { applyAvatarVars, applyFaceShape, botPaintColor, PROJECT_COLOR, resolveBotPresentation, shownBotPrefs, subagentFace } from "./bots.js";
-import { APPEARANCE_ROUTE, BOT_COLORS, BOT_SHAPES, BOT_STYLES, DEFAULT_BOT_MARKER, IMAGE_LIMITS, PICKABLE_BOT_COLORS, SAME_AS_BOT, T3_SELECTORS, T3PLUS } from "./config.js";
+import { APPEARANCE_ROUTE, BLOB_FRAME_RATES, BOT_COLORS, BOT_SHAPES, BOT_STYLES, DEFAULT_BOT_MARKER, IMAGE_LIMITS, PICKABLE_BOT_COLORS, SAME_AS_BOT, T3_SELECTORS, T3PLUS } from "./config.js";
 import { createBuilder, setAttr, setHidden, setText, uniqueId as id } from "./dom.js";
 import { createBadgeSample, createGlowSwatches, createStatusColorsSample, createSubagentSample, drawStyleFace, glowColorCss, glowSwatch, styleFace } from "./settingsPreviews.js";
 import { createSettingsText } from "./settingsText.js";
@@ -658,6 +658,11 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
   // and Settings may never be opened).
   const styleFaces = new Map();
   const { group: botStyleGroup, inputs: botStyleInputs } = segmented("Bot style", Object.entries(BOT_STYLES).map(([value, style]) => [value, style.label]), (value) => actions.setSidebarFeature("botStyle", value), (value) => styleFaces.set(value, styleFace(h)).get(value));
+  const { group: fpsGroup, inputs: fpsInputs } = segmented(
+    "Blob frame rate",
+    BLOB_FRAME_RATES.map((rate) => [rate, rate === "display" ? "Match display" : `${rate} fps`]),
+    (rate) => actions.setSidebarFeature("blobFps", rate),
+  );
   let styleFacesDrawn = false;
   const drawStyleFaces = () => {
     if (styleFacesDrawn) return;
@@ -684,6 +689,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     row({ title: "Every thread is a bot", description: `When off, new Bots, manually selected threads and titles marked ${DEFAULT_BOT_MARKER} are bots.`, control: botsDefaultToggle, paths: ["sidebar.botsDefault"] }),
     row({ title: "Profiles", description: "Switch with a dot, a two-finger swipe, or Ctrl+Shift+1–9. Right-click a dot to rename it.", control: profilesToggle, shared: true }),
     row({ title: "Bot style", description: "How bots look until you pick a shape.", control: botStyleGroup, paths: ["sidebar.botStyle"] }),
+    row({ title: "Blob frame rate", description: "Higher frame rates make blob avatars move more smoothly and use more power.", control: fpsGroup, paths: ["sidebar.blobFps"] }),
     row({ title: "Status colors", description: "In the Status view, bots wear their status's color.", control: statusColorsToggle, extra: statusColorsSample.element, paths: ["sidebar.statusColors"] }),
     row({ title: "Status badges", description: "A tile on each face that shows its status.", control: [badgeSample.element, statusBadgesToggle], paths: ["sidebar.statusBadges"] }),
     row({
@@ -1416,6 +1422,7 @@ export function createAppearancePanel(doc, actions, { desktop = false, version =
     setAttr(botsDefaultToggle, "aria-checked", String(settings.sidebar.botsDefault));
     setAttr(profilesToggle, "aria-checked", String(settings.sidebar.profiles));
     for (const [value, input] of Object.entries(botStyleInputs)) input.checked = settings.sidebar.botStyle === value;
+    for (const [value, input] of Object.entries(fpsInputs)) input.checked = String(settings.sidebar.blobFps) === value;
     drawStyleFaces();
     setAttr(homeToggle, "aria-checked", String(settings.home.widgets));
     setAttr(statusColorsToggle, "aria-checked", String(settings.sidebar.statusColors));

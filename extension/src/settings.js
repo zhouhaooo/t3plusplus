@@ -1,4 +1,4 @@
-import { BOT_SHAPES, BOT_STYLES, DEFAULT_SETTINGS, GRADIENT_MODES, IMAGE_SOURCES, PICKABLE_BOT_COLORS, SAME_AS_BOT, SETTINGS_LANGUAGES, STORAGE_KEYS } from "./config.js";
+import { BLOB_FRAME_RATES, BOT_SHAPES, BOT_STYLES, DEFAULT_SETTINGS, GRADIENT_MODES, IMAGE_SOURCES, PICKABLE_BOT_COLORS, SAME_AS_BOT, SETTINGS_LANGUAGES, STORAGE_KEYS } from "./config.js";
 import { WRITE_STAMP } from "./storageKeys.js";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -37,6 +37,7 @@ const RULES = Object.freeze({
     superAgent: asBool,
     superAgentPrompt: (value) => typeof value === "string" ? (value.trim() ? value.replace(/\r\n?/g, "\n") : "") : undefined,
     botStyle: (value) => (typeof value === "string" && Object.hasOwn(BOT_STYLES, value) ? value : undefined),
+    blobFps: oneOf(BLOB_FRAME_RATES),
     profiles: asBool,
     statusColors: asBool,
     statusBadges: asBool,

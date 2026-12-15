@@ -71,7 +71,7 @@ test("v1 settings (composerGradient only) upgrade with glass and sidebar default
   assert.deepEqual(result.composerGradient, { ...v1.composerGradient, dither: true, ditherSize: "medium", ditherStyle: "bayer" });
   assert.deepEqual(result.glass, { enabled: true, strength: 85 });
   assert.deepEqual(result.general, { language: "auto" });
-  assert.deepEqual(result.sidebar, { bots: true, botsDefault: true, superAgent: false, superAgentPrompt: "", botStyle: "classic", profiles: true, statusColors: false, statusBadges: false, subagentShape: "same", subagentColor: "same" });
+  assert.deepEqual(result.sidebar, { bots: true, botsDefault: true, superAgent: false, superAgentPrompt: "", botStyle: "classic", blobFps: 12, profiles: true, statusColors: false, statusBadges: false, subagentShape: "same", subagentColor: "same" });
   assert.deepEqual(normalizeSettings({ glass: { enabled: "no", strength: 400 } }).glass, { enabled: true, strength: 100 });
 });
 
@@ -94,6 +94,15 @@ test("one rule per setting: the same check for a whole settings object and for a
   assert.equal(normalizeSettingValue("sidebar.nope", true), undefined);
   assert.equal(normalizeSettingValue("__proto__.x", true), undefined);
   assert.equal(normalizeSettings({ composerGradient: { intensity: null } }).composerGradient.intensity, d.composerGradient.intensity, "null is no intensity");
+});
+
+test("blob frame rate defaults to 12 and accepts only the four choices", () => {
+  assert.equal(defaultSettings().sidebar.blobFps, 12);
+  for (const blobFps of [12, 30, 60, "display"]) assert.equal(normalizeSettings({ sidebar: { blobFps } }).sidebar.blobFps, blobFps);
+  for (const blobFps of [0, 24, 120, -1, "60", "png", true, null]) {
+    assert.equal(normalizeSettings({ sidebar: { blobFps } }).sidebar.blobFps, 12);
+    assert.equal(normalizeSettingValue("sidebar.blobFps", blobFps), undefined);
+  }
 });
 
 test("Status badges: off by default; only a boolean is one", () => {
